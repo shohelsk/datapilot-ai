@@ -1,0 +1,1574 @@
+prompt,completion
+"This SQLite report should return regions whose combined sales exceed 100, with their totals. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE sales (region TEXT, value INTEGER);
+```sql
+SELECT region,SUM(value) FROM sales WHERE value>100 GROUP BY region HAVING SUM(value)>100 ORDER BY region
+```
+","Replace `FROM sales WHERE value>100 GROUP BY region` with `FROM sales GROUP BY region`. A region can exceed the threshold using several small transactions. Filtering individual sales before aggregation loses these contributions.
+```sql
+SELECT region,SUM(value) FROM sales GROUP BY region HAVING SUM(value)>100 ORDER BY region
+```
+A regression case using VALUES ('N',60),('N',60),('S',100),('E',110) returns [('E', 110)] before the fix and [('E', 110), ('N', 120)] afterward."
+"An instruction dataset contains 500 rows, but most prompts are paraphrases of ten basic definitions. Why might the larger row count not improve model quality?","The effective diversity is much smaller than the nominal row count. Repeated questions can overemphasize narrow concepts and allow the model to memorize phrasing rather than learn transferable tasks. Add genuinely distinct debugging scenarios, technical constraints, code-generation requests, calculations and tradeoff questions. Deduplicate near-identical examples and verify answer accuracy. Assess improvements on independently held-out questions rather than relying solely on training loss or dataset size."
+Review the expression `records = [json.loads(line) for line in open(path)]` for use on a large JSON Lines file. Identify risks and propose a correction.,"It loads every decoded object into a list, keeps file lifecycle implicit and stops at the first malformed line. Use `with open(path, encoding=""utf-8"") as source:` and iterate over lines, decoding each inside a documented validation boundary. Write or yield records incrementally, recording line numbers for invalid JSON. Quarantine malformed records according to policy and compare accepted plus rejected counts to the input count."
+You want to notify stakeholders that a daily sales pipeline will be four hours late. What should the automated alert and follow-up communicate?,"Send a concise message containing the affected data product, current status, expected delay, known impact and an incident or run reference. Identify whether a previous successful snapshot is safe to use. Avoid claiming a confirmed recovery time if investigation is incomplete; state the next update time instead. After recovery, communicate validated freshness and any corrections. Use internal alerts for technical stack traces and prevent sensitive data from leaking into notifications."
+"This SQLite report should find duplicate normalized ASCII addresses using lowercase and trimming surrounding spaces, with counts. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE emails (address TEXT);
+```sql
+SELECT LOWER(TRIM(address)) AS k,COUNT(*) FROM emails GROUP BY address HAVING COUNT(*)>1 ORDER BY k
+```
+","Replace `GROUP BY address` with `GROUP BY LOWER(TRIM(address))`. Normalize before grouping so spelling variants contribute to the same count. Changing only the displayed value leaves raw groups separate.
+```sql
+SELECT LOWER(TRIM(address)) AS k,COUNT(*) FROM emails GROUP BY LOWER(TRIM(address)) HAVING COUNT(*)>1 ORDER BY k
+```
+A regression case using VALUES (' A@x '),('a@x'),('b@x') returns [] before the fix and [('a@x', 2)] afterward."
+"An Azure data workflow must ingest data from a relational source, transform it at scale and serve analytics. Describe a practical architecture.","Use Azure Data Factory or an equivalent orchestration service to schedule incremental extraction into Azure Data Lake Storage. Transform and validate staged data using suitable compute such as Databricks or Spark. Publish curated, documented tables for analytics through a warehouse or SQL serving layer such as Synapse where appropriate. Apply managed identities or scoped credentials, quality checks and operational monitoring. Select services based on actual scale, latency, skills and cost rather than using every product by default."
+"For events(event_id, source, event_time), calculate the number of unique events per source while avoiding duplicate ingestion records.","Use `SELECT source, COUNT(DISTINCT event_id) AS unique_events FROM events GROUP BY source;` if event_id is unique within each source and non-null for valid events. COUNT DISTINCT excludes NULL identifiers, so separately count invalid IDs and decide whether to quarantine them. If an event can appear under multiple sources, clarify whether the report should deduplicate globally or count it within each source. Confirm the expected grain before using the metric."
+Your Spark job calls collect() on a large DataFrame before writing it to a database. Why is this dangerous and what is a better alternative?,"collect() transfers the entire distributed result to the driver, which may exhaust driver memory and eliminate distributed scalability. Use a distributed sink such as the DataFrame writer, staging files followed by a database bulk load, or controlled partition-level writing where the sink supports it. Limit parallel database connections and ensure retries are idempotent. Use collect or show only for bounded results, such as small diagnostic samples."
+"Implement hostnames(xs) in Python 3.11 to extract the lowercase domain after the last at-sign from valid nonempty user@domain strings. Leave the input unchanged and show one runnable example for xs = ['A@SHOP.COM','b@X.Org'].","```python
+def hostnames(xs):
+    return [x.rsplit('@',1)[1].lower() for x in xs]
+
+assert hostnames(['A@SHOP.COM','b@X.Org']) == ['shop.com', 'x.org']
+```
+The right part contains the domain. Taking the left part exposes the local identifier and groups unrelated domains under the same user name."
+A Redshift dashboard becomes expensive and slow when every user queries the same raw transaction table. Propose a performance improvement plan.,"Review query patterns, workload concurrency and execution plans to isolate large scans, joins or queues. Create appropriate curated aggregates or materialized views if the freshness and business logic permit them. Evaluate distribution, sort behavior and statistics using observed workload characteristics. Consider caching shared results with an explicit freshness policy. Monitor query latency, cost and accuracy after the change instead of optimizing solely for one test query."
+"A Kafka topic is partitioned by customer_id, but one enterprise customer creates half of all traffic. What problem might this cause?","The hot key can concentrate traffic and processing on a single partition, limiting parallelism and causing high lag even if other partitions are idle. Inspect record sizes, per-partition throughput and processing rates. Consider decomposing processing by a more granular key if ordering requirements permit, or isolate the hotspot in a dedicated workload. Adding partitions alone may not redistribute a single key. Document any change to ordering guarantees and test replay."
+Explain the difference between testing the structure of an Airflow DAG and testing the pipeline's business output.,"Structural tests check that the DAG imports, expected tasks exist, dependencies are correct and runtime-only operations are not executed during parsing. Business-output tests verify transformation logic, actual values, schemas, key constraints, failure handling and completeness. A structurally valid DAG can still publish incorrect data. Combine unit tests, contract tests and small end-to-end executions using controlled inputs, and validate the published data after deployment."
+"Write three Python assertions for normalize(xs), which must trim and lowercase text tags, discarding empty results and preserving repeats. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert normalize([]) == []
+assert normalize([' ']) == []
+assert normalize([' A ','  ','Blue','A']) == ['a', 'blue', 'a']
+```
+A whitespace-only string is truthy before trimming. Validate the cleaned representation to prevent blank tags from entering the index. The edge case distinguishes the expected output [] from the buggy result ['']."
+"Design a compact SQLite regression fixture for this requirement to list SKUs whose labels are NULL, empty or contain only ordinary spaces. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE catalog (sku TEXT, label TEXT);
+SELECT sku FROM catalog WHERE COALESCE(label,'')='' ORDER BY sku;
+```
+","```sql
+INSERT INTO catalog VALUES ('a', '  ');
+```
+Expected rows are [('a',)]. The supplied query produces []. Replacing NULL catches missing values but leaves whitespace intact. SQLite TRIM without an extra argument strips ordinary spaces at both ends. This fixture isolates the defect using 1 row."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE visits (visitor TEXT, day INTEGER);
+INSERT INTO visits VALUES ('a',1),('a',1),('b',1),('a',2);
+SELECT day, COUNT(DISTINCT visitor) FROM visits GROUP BY day ORDER BY day;
+INSERT INTO visits VALUES ('b',1);
+```
+","Before the insert the rows are [(1, 2), (2, 1)]. After adding ('b',1) the result is [(1, 2), (2, 1)]. The log records visits at event grain. Repeated activity by one visitor increases event volume without increasing daily reach. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Compare these two Python expressions for xs = [True,1,0,-3,2.0,'5',7]. Which one satisfies the requirement to accept only positive built-in integers as IDs, excluding booleans, strings and floats? Trace both results.
+```python
+A = [x for x in xs if isinstance(x,int) and x>0]
+B = [x for x in xs if type(x) is int and x>0]
+```
+","A gives [True, 1, 7] and B gives [1, 7]. Choose B. Python booleans are a subclass of int. The exact type check matches this strict schema and avoids treating True as an identifier."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE tickets (id INTEGER, priority INTEGER);
+INSERT INTO tickets VALUES (1,2),(2,5),(3,5),(4,1);
+SELECT id FROM tickets ORDER BY priority DESC,id ASC LIMIT 2;
+INSERT INTO tickets VALUES (5,5);
+```
+","Before the insert the rows are [(2,), (3,)]. After adding (5,5) the result is [(2,), (3,)]. An explicit secondary order makes tied selections reproducible. A reversed tie-breaker also changes which tickets survive a cutoff inside a tie. Compare the complete ordered result so a change in row membership or ordering is visible."
+An ADF copy activity frequently times out while reading a source database. What diagnostic and recovery measures should you introduce?,"Inspect source query performance, source resource limits, connection stability, integration runtime capacity and copy activity throughput metrics. Split extraction by stable ranges where appropriate, use indexed incremental filters and avoid excessive concurrent sessions. Set bounded retries and timeouts for transient failures. Stage outputs with deterministic batch identifiers so reruns are safe. Compare source and target counts and monitor load impact on the transactional database."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE orders (customer TEXT, amount INTEGER);
+INSERT INTO orders VALUES ('A',10),('A',10),('B',5);
+SELECT customer, SUM(amount) FROM orders GROUP BY customer ORDER BY customer;
+INSERT INTO orders VALUES ('A',10);
+```
+","Before the insert the rows are [('A', 20), ('B', 5)]. After adding ('A',10) the result is [('A', 30), ('B', 5)]. DISTINCT on the amount discards legitimate purchases with equal prices. A transaction key, not the price, identifies a purchase. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Find the most recent order per customer from orders(customer_id, order_id, order_ts), with order_id as a deterministic tie-breaker.","Use ROW_NUMBER to rank each customer's orders and return rank one.
+```sql
+WITH ranked AS (
+ SELECT customer_id, order_id, order_ts,
+ ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_ts DESC, order_id DESC) AS rn
+ FROM orders WHERE order_ts IS NOT NULL
+)
+SELECT customer_id, order_id, order_ts FROM ranked WHERE rn = 1;
+```
+Filter missing timestamps or define their ordering explicitly. The extra order_id sort ensures repeatable selection when timestamps match."
+Show PySpark code to calculate sales revenue by order date from a DataFrame of item records containing quantity and unit_price.,"Assuming quantity and unit_price are already validated numeric columns and order_date has reporting-date semantics:
+```python
+from pyspark.sql import functions as F
+daily = (items.withColumn(""line_revenue"", F.col(""quantity"") * F.col(""unit_price""))
+         .groupBy(""order_date"")
+         .agg(F.sum(""line_revenue"").alias(""daily_revenue"")))
+```
+Use a decimal representation for currency and explicitly handle returns, discounts and tax according to the business definition. Check totals against the source before publishing."
+An AI assistant correctly explains ETL but produces SQL that multiplies revenue after joining order lines to orders. How should this failure be evaluated?,"Treat functional correctness separately from explanation quality. Execute the generated query against a small controlled fixture containing multiple items per order and compare output with expected revenue. Check whether the answer identifies table grain and join cardinality. Record the failure as a correctness issue even if the prose is fluent. Add representative training scenarios without copying evaluation prompts, and retest against a genuinely independent holdout."
+"Your consumer lag is increasing, but CPU usage is low. Which other bottlenecks should you examine?","Inspect sink write latency, network I/O, external API waits, database connection pools, consumer concurrency, rebalance activity, partition assignment and batch commit overhead. Determine whether some partitions are disproportionately delayed. Review per-stage processing times and error rates to identify waiting rather than compute saturation. Fix the constrained stage before adding consumers, since greater concurrency can overload an already slow destination."
+"Write three Python assertions for running(xs), which must return cumulative balances for signed integer movements, starting from zero. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert running([]) == []
+assert running([2]) == [2]
+assert running([5,-2,4]) == [5, 3, 7]
+```
+An explicit initial value emits an extra leading balance. The default addition already yields one result per movement, with the first movement as the first balance. The edge case distinguishes the expected output [2] from the buggy result [0, 2]."
+"Implement counts(xs) in Python 3.11 to count occurrences of every case-sensitive string without dropping repeats. Leave the input unchanged and show one runnable example for xs = ['B','a','a','B','B'].","```python
+from collections import Counter
+def counts(xs):
+    return dict(Counter(xs))
+
+assert counts(['B','a','a','B','B']) == {'B': 3, 'a': 2}
+```
+Sets discard multiplicity before counting begins. Feed the original sequence to Counter so every occurrence contributes one unit."
+"Design a compact SQLite regression fixture for this requirement to list order IDs for which no refund amount has been recorded, distinguishing zero from unknown. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE orders (id INTEGER, refund INTEGER);
+SELECT id FROM orders WHERE refund = NULL ORDER BY id;
+```
+","```sql
+INSERT INTO orders VALUES (1, NULL);
+```
+Expected rows are [(1,)]. The supplied query produces []. Equality with NULL evaluates to unknown. IS NULL explicitly tests missingness and leaves recorded zero amounts untouched. This fixture isolates the defect using 1 row."
+"Two teams define monthly revenue differently, one using order date and one using payment settlement date. How should data engineering resolve the disagreement?","Work with business owners to define the intended metrics, including event time, order status, refunds, currencies and reporting timezone. Keep the distinct definitions explicitly named rather than forcing them into one ambiguous revenue field. Publish documented models and tests with sample cases that show the differences. Obtain stakeholder agreement on the canonical metric for each report, and monitor changes to source assumptions or calculation logic."
+A pull request increases Spark parallelism and claims to improve performance by 35%. What evidence should a reviewer request?,"Ask for before-and-after runtime measurements using equivalent input data, cluster configuration, workload concurrency and execution conditions. Inspect Spark UI metrics such as shuffle read, task skew, spill and resource utilization. Compare results for expected schema, keys and aggregates to establish correctness. Include repeated runs or representative production-like tests and note any cost increase. Review whether the new configuration affects other workloads before approval."
+"Write one SQLite query to list order IDs for which no refund amount has been recorded, distinguishing zero from unknown. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE orders (id INTEGER, refund INTEGER);
+INSERT INTO orders VALUES (1,NULL),(2,0),(3,5);
+```
+","```sql
+SELECT id FROM orders WHERE refund IS NULL ORDER BY id
+```
+Expected rows are [(1,)]. Equality with NULL evaluates to unknown. IS NULL explicitly tests missingness and leaves recorded zero amounts untouched."
+"Design a daily Airflow DAG that ingests orders, performs validation, builds a warehouse table and sends a completion signal. Explain the dependency structure.","Define independent tasks for extract, validate, transform/load and publish notification, with dependencies extract >> validate >> load >> notify. Fail or quarantine according to validation rules before publishing the table. Make the extract and load tasks idempotent using the logical data interval as part of the run key. Configure retries for transient errors, document timeouts and alert on failed runs. Avoid passing complete datasets through task metadata; pass durable object references instead."
+An AWS Glue job scans 720 daily S3 partitions to rebuild the last two complete UTC days. Each partition is 4 GB. Estimate the ideal scan reduction and explain how to verify it.,"The full scan reads 2,880 GB. Two equal partitions total 8 GB, a reduction of about 99.72%. Filter the actual partition key using the two UTC dates before reading files. Check file paths and input bytes in job metrics. A late correction outside that range requires a separate repair path. Runtime savings will depend on the remaining work."
+The stakeholder requires new transactions to be queryable within 15 minutes. Currently the pipeline takes 40 minutes. How would you prioritize optimization?,"Instrument end-to-end latency and per-stage delay, including upstream availability, scheduling, extraction, transformation and publication. Identify the largest avoidable contributor before changing technology. Potential improvements include incremental reads, shorter schedule delays, optimized joins or faster bulk writes. Ensure the redesigned stages still enforce correctness. Measure percentile freshness under representative peak volume and agree with stakeholders on what timestamp marks the start and end of the target."
+"Your ingestion service receives HTTP 400, 401, 429 and 503 responses. Explain which should generally be retried and which need another action.","A 400 usually indicates an invalid request that needs correction. A 401 generally requires checking authentication or a supported token refresh rather than repeated unchanged attempts. A 429 indicates rate limiting; honor the server's guidance and retry with bounded backoff. A 503 can be temporary and may warrant retries with jitter. Follow the specific API contract, cap attempts and ensure retrying any non-idempotent operation cannot duplicate business effects."
+A report worker uploads a completed file but crashes before updating the database job status. How should its retry avoid duplicate artifacts?,"Use a deterministic output location based on the authorized job ID or a versioned artifact identifier, and record a checksum or completion manifest. On retry, verify whether a previously generated artifact is complete and matches the job configuration. Reuse it or atomically publish a replacement according to the storage contract. Make final status changes conditional and idempotent, and clean abandoned temporary files through controlled lifecycle rules."
+The same expensive network request is performed every time an Airflow DAG file is parsed. Why is this problematic and what should change?,"DAG definition code may be parsed frequently by scheduler components. Network calls at module import time can slow parsing, fail DAG discovery and create repeated external traffic. Move data retrieval and runtime configuration into executable tasks or appropriately scoped runtime hooks. Keep DAG construction lightweight and deterministic. Monitor parsing durations and validate that credentials are retrieved securely at task runtime rather than exposed in DAG files."
+"Write one SQLite query to find duplicate normalized ASCII addresses using lowercase and trimming surrounding spaces, with counts. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE emails (address TEXT);
+INSERT INTO emails VALUES (' A@x '),('a@x'),('b@x');
+```
+","```sql
+SELECT LOWER(TRIM(address)) AS k,COUNT(*) FROM emails GROUP BY LOWER(TRIM(address)) HAVING COUNT(*)>1 ORDER BY k
+```
+Expected rows are [('a@x', 2)]. Normalize before grouping so spelling variants contribute to the same count. Changing only the displayed value leaves raw groups separate."
+"Explain the difference between Spark repartition and coalesce when reducing 1,000 partitions to 100 before writing data.","repartition reshuffles data to create the requested number of partitions and can redistribute uneven records. coalesce usually reduces partitions with less movement, which can be cheaper but can leave imbalanced partitions. If the goal is balanced output files, validate file sizes and consider repartitioning using suitable keys. Neither method guarantees an exact target file size, because compression, row width and downstream partitioning also matter."
+Why is an exactly-once claim misleading if a Kafka consumer writes to an external database that does not support the same transaction?,"Exactly-once behavior must be considered across the end-to-end logical effect, not only inside one messaging system. The database write and source offset may not be committed atomically, leaving a retry window where the same event is processed again. Use idempotent database operations, unique event keys or a supported transaction/outbox pattern and verify crash recovery. Describe the actual guarantee and its assumptions rather than simply labeling the entire pipeline exactly once."
+"This SQLite report should identify SKUs with a zero or negative net quantity after all adjustments. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE stock (sku TEXT, qty INTEGER);
+```sql
+SELECT sku FROM stock GROUP BY sku HAVING SUM(qty)<0 ORDER BY sku
+```
+","Replace `SUM(qty)<0` with `SUM(qty)<=0`. An exact sellout has a balance of zero. A strict inequality detects overselling but misses those sellouts.
+```sql
+SELECT sku FROM stock GROUP BY sku HAVING SUM(qty)<=0 ORDER BY sku
+```
+A regression case using VALUES ('x',3),('x',-3),('y',-2),('z',4) returns [('y',)] before the fix and [('x',), ('y',)] afterward."
+"This SQLite report should return every player at the second distinct score from the top, ordered by player. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE scores (player TEXT, points INTEGER);
+```sql
+WITH r AS (SELECT player,RANK() OVER (ORDER BY points DESC) AS pos FROM scores) SELECT player FROM r WHERE pos=2 ORDER BY player
+```
+","Replace `RANK()` with `DENSE_RANK()`. Ties occupy a single position in dense ranking. Ordinary ranking leaves a gap after tied leaders, which can eliminate position two.
+```sql
+WITH r AS (SELECT player,DENSE_RANK() OVER (ORDER BY points DESC) AS pos FROM scores) SELECT player FROM r WHERE pos=2 ORDER BY player
+```
+A regression case using VALUES ('A',7),('B',7),('C',5),('D',1) returns [] before the fix and [('C',)] afterward."
+"Write one SQLite query to identify SKUs with a zero or negative net quantity after all adjustments. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE stock (sku TEXT, qty INTEGER);
+INSERT INTO stock VALUES ('x',3),('x',-3),('y',-2),('z',4);
+```
+","```sql
+SELECT sku FROM stock GROUP BY sku HAVING SUM(qty)<=0 ORDER BY sku
+```
+Expected rows are [('x',), ('y',)]. An exact sellout has a balance of zero. A strict inequality detects overselling but misses those sellouts."
+"Compare these two Python expressions for xs = [('x',1),('y',4),('x',2)]. Which one satisfies the requirement to map each string key to its last value from an ordered list of key-value pairs? Trace both results.
+```python
+A = dict(xs)
+B = dict(reversed(xs))
+```
+","A gives {'x': 2, 'y': 4} and B gives {'x': 1, 'y': 4}. Choose A. Later assignments to the same key replace the earlier value. Reversing the input therefore makes the oldest state win."
+"A JSON event contains a nested customer object, but some events omit the object entirely. How can you safely extract customer identifiers?","Treat a missing or malformed object as a validation case, not a fatal KeyError. For example: `customer = event.get(""customer""); customer_id = customer.get(""id"") if isinstance(customer, dict) else None`. If the ID is mandatory, route the event to quarantine with its source identifier and failure reason. Track the invalid-record rate and alert if it changes unexpectedly. Do not log the entire event if it contains personal information."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE sessions (id INTEGER, start INTEGER, finish INTEGER);
+INSERT INTO sessions VALUES (1,10,15),(2,15,20),(3,14,16);
+SELECT id FROM sessions WHERE start<=15 AND finish>15 ORDER BY id;
+INSERT INTO sessions VALUES (4,12,15);
+```
+","Before the insert the rows are [(2,), (3,)]. After adding (4,12,15) the result is [(2,), (3,)]. The start is inclusive and the finish exclusive. A session ending at the observation instant is already inactive. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Implement pages(xs) in Python 3.11 to split a list into successive groups of three, retaining any partial final group. Leave the input unchanged and show one runnable example for xs = [1,2,3,4,5].","```python
+def pages(xs):
+    return [xs[i:i+3] for i in range(0,len(xs),3)]
+
+assert pages([1,2,3,4,5]) == [[1, 2, 3], [4, 5]]
+```
+Each valid starting index should produce a page. Slicing automatically stops at the end, so shortening the range incorrectly drops the remainder."
+An external source sometimes uploads incomplete files before sending another version of the object. How do you avoid starting a Glue job too soon?,"Define an explicit upstream delivery protocol, such as a manifest that lists expected objects, final versions, sizes and checksums. Trigger processing only after the completeness signal and validation pass, instead of assuming the first notification represents a complete batch. Track batch identity and handle corrected versions according to a documented policy. Alert on missing or inconsistent manifest entries and preserve a safe replay path for affected data."
+"Debug this Python function. It should return up to two largest distinct integer amounts in descending order. Explain why it fails on [1,1] and supply a replacement.
+```python
+def top_two(xs):
+    return sorted(xs,reverse=True)[:2]
+```
+","The function returns [1, 1] for [1,1], but the expected value is [1]. Deduplicate before applying the limit so ties cannot occupy both positions. Sorting all unique values is appropriate for small lists.
+```python
+def top_two(xs):
+    return sorted(set(xs),reverse=True)[:2]
+```
+"
+"Write one SQLite query to calculate the average observed reading per device, preserving measured zeros. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE samples (device TEXT, reading INTEGER);
+INSERT INTO samples VALUES ('a',10),('a',NULL),('b',0),('b',4);
+```
+","```sql
+SELECT device,AVG(reading) FROM samples GROUP BY device ORDER BY device
+```
+Expected rows are [('a', 10.0), ('b', 2.0)]. AVG excludes NULL observations. Filling them first adds invented measurements and increases the denominator. An entirely missing group should remain unknown."
+Describe how to capture source database updates and deletes with a CDC system and apply them to an analytics table.,"Consume change events with a stable business key, operation type and source ordering information. Apply inserts and updates as version-aware upserts, and handle deletions according to the destination's documented hard-delete or soft-delete policy. Coordinate the initial snapshot with the change stream so no changes are lost or applied twice incorrectly. Retain checkpoints, support idempotent replay and monitor source lag and destination reconciliation."
+"Debug this Python function. It should list order IDs from dictionaries where paid is explicitly False, excluding missing and None statuses. Explain why it fails on [{'id':2}] and supply a replacement.
+```python
+def unpaid(xs):
+    return [r['id'] for r in xs if not r.get('paid')]
+```
+","The function returns [2] for [{'id':2}], but the expected value is []. An unknown payment state must remain distinguishable from an explicit negative. The identity test accepts only the boolean False.
+```python
+def unpaid(xs):
+    return [r['id'] for r in xs if r.get('paid') is False]
+```
+"
+Your S3 event consumer receives the same object notification twice. Describe how to handle duplicate notifications safely.,Use the event's object identifier and a version or other stable source identity to build a unique ingestion key. Persist a processing or commit record using conditional updates where feasible. Treat notifications as signals rather than proof that a batch completed. Make the target write idempotent so a crash after the write does not create duplicates. Verify the object's metadata and route unresolved or invalid events for investigation.
+A processing job joins a 500 GB fact dataset to a dimension containing a few thousand rows. Which Spark join strategy would you investigate?,"Check the actual serialized size of the dimension and whether it fits comfortably in executor memory. A broadcast hash join may distribute the small dimension to workers and avoid shuffling the large fact dataset. With PySpark, `fact.join(F.broadcast(dim), ""product_id"", ""left"")` expresses the intent. Inspect the executed plan and runtime metrics rather than assuming the hint is optimal, and confirm dimension keys are unique."
+"Write three Python assertions for unpaid(xs), which must list order IDs from dictionaries where paid is explicitly False, excluding missing and None statuses. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert unpaid([]) == []
+assert unpaid([{'id':2}]) == []
+assert unpaid([{'id':1,'paid':False},{'id':2},{'id':3,'paid':None}]) == [1]
+```
+An unknown payment state must remain distinguishable from an explicit negative. The identity test accepts only the boolean False. The edge case distinguishes the expected output [] from the buggy result [2]."
+"Debug this Python function. It should return missing integers between the smallest and largest observed sequence numbers, sorted, or an empty list for no observations. Explain why it fails on [7,9] and supply a replacement.
+```python
+def gaps(xs):
+    return sorted(set(range(len(xs))).difference(xs))
+```
+","The function returns [0, 1] for [7,9], but the expected value is [8]. Bounds come from actual sequence values. The row count includes duplicates and gives no information about the starting identifier. Materializing the range suits bounded spans.
+```python
+def gaps(xs):
+    return sorted(set(range(min(xs),max(xs)+1)).difference(xs)) if xs else []
+```
+"
+An incoming CSV file contains numbers mixed with invalid strings in its amount column. How should a Spark pipeline validate the data?,"Read raw fields with an explicit schema appropriate to the source, preserving original strings where parsing is uncertain. Convert amounts using a documented parsing rule or safe cast supported by the engine, flagging nonempty values that fail conversion. Route rejected rows to a quarantine dataset with source identifiers and reasons. Compare accepted and rejected counts to the raw input, and use a defined threshold to fail or warn on quality regressions."
+A Spark join processes 200 GB. One key holds 40% of all bytes and maps to one reducer. Would raising the shuffle partition count from 200 to 800 fix it?,"That key still sends roughly 80 GB to one reducer under ordinary hash partitioning. Check per-task shuffle reads and the executed adaptive plan. If the matching side is small, consider a broadcast join. Otherwise split the hot key into buckets and replicate only its matching dimension records across those buckets. Reconcile per-key counts and totals before deploying."
+"Design a compact SQLite regression fixture for this requirement to list IDs of half-open sessions active at instant 15. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE sessions (id INTEGER, start INTEGER, finish INTEGER);
+SELECT id FROM sessions WHERE start<=15 AND finish>=15 ORDER BY id;
+```
+","```sql
+INSERT INTO sessions VALUES (1, 10, 15);
+```
+Expected rows are []. The supplied query produces [(1,)]. The start is inclusive and the finish exclusive. A session ending at the observation instant is already inactive. This fixture isolates the defect using 1 row."
+"Write one SQLite query to return regions whose combined sales exceed 100, with their totals. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE sales (region TEXT, value INTEGER);
+INSERT INTO sales VALUES ('N',60),('N',60),('S',100),('E',110);
+```
+","```sql
+SELECT region,SUM(value) FROM sales GROUP BY region HAVING SUM(value)>100 ORDER BY region
+```
+Expected rows are [('E', 110), ('N', 120)]. A region can exceed the threshold using several small transactions. Filtering individual sales before aggregation loses these contributions."
+"A PySpark join produces five long-running tasks while most tasks finish quickly. What evidence would confirm data skew, and how would you address it?","Inspect the Spark UI for unusually large shuffle-read sizes, spill, duration and input records on a small subset of tasks. Profile the distribution of join keys to find frequently occurring values. Consider broadcasting a small dimension if it fits memory, pre-aggregating or filtering before the join, using adaptive skew handling, or salting only hot keys. Compare output counts and aggregate values to prove the mitigation preserves correctness."
+A REST endpoint accepts a client-provided idempotency key for a data ingestion request. What should happen if the same key is reused with a different payload?,"Associate the key with an appropriate authorization scope and a stable request fingerprint. For a repeated identical request, return the existing outcome or current job status instead of starting duplicate work. If the key is reused with different meaningful parameters, reject it as a conflict under the API contract. Persist the idempotency record durably, handle concurrent submissions atomically and define retention for how long repeated keys remain valid."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE revisions (id INTEGER, version INTEGER, status TEXT);
+INSERT INTO revisions VALUES (1,1,'new'),(1,2,'paid'),(2,1,'open');
+WITH r AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY id ORDER BY version DESC) AS n FROM revisions) SELECT id,status FROM r WHERE n=1 ORDER BY id;
+INSERT INTO revisions VALUES (2,3,'closed');
+```
+","Before the insert the rows are [(1, 'paid'), (2, 'open')]. After adding (2,3,'closed') the result is [(1, 'paid'), (2, 'closed')]. The row numbered one must be the newest revision within its own ID. Arrival order cannot guarantee source version order. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Debug this Python function. It should return cumulative balances for signed integer movements, starting from zero. Explain why it fails on [2] and supply a replacement.
+```python
+from itertools import accumulate
+def running(xs):
+    return list(accumulate(xs,initial=0))
+```
+","The function returns [0, 2] for [2], but the expected value is [2]. An explicit initial value emits an extra leading balance. The default addition already yields one result per movement, with the first movement as the first balance.
+```python
+from itertools import accumulate
+def running(xs):
+    return list(accumulate(xs))
+```
+"
+Design recovery steps for a failed warehouse load after staging rows successfully but before publishing the final dataset.,"Inspect the error, staging completeness and target transaction status first. If staging is valid, reuse the immutable staged batch instead of re-extracting unnecessarily. Resume with an idempotent merge or transactional publication operation, using the original batch identity. Verify row counts, keys and business aggregates before releasing the result. Update commit and watermark state only after success, and document the incident cause and preventive action."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE jobs (worker TEXT, seconds INTEGER);
+INSERT INTO jobs VALUES ('a',10),('a',20),('b',8),('b',2);
+SELECT worker,MAX(seconds) FROM jobs GROUP BY worker ORDER BY worker;
+INSERT INTO jobs VALUES ('b',90);
+```
+","Before the insert the rows are [('a', 20), ('b', 8)]. After adding ('b',90) the result is [('a', 20), ('b', 90)]. Larger elapsed time means slower work. The minimum answers a best-case latency question and can hide a severe delay. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Write one SQLite query to calculate total settled cents, counting only state ok and returning zero for no matches. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE payments (id INTEGER, cents INTEGER, state TEXT);
+INSERT INTO payments VALUES (1,500,'ok'),(2,100,'failed'),(3,50,'ok');
+```
+","```sql
+SELECT COALESCE(SUM(cents),0) FROM payments WHERE state='ok'
+```
+Expected rows are [(550,)]. A populated status proves a state exists. Only the explicit success state represents settled money. COALESCE handles an empty qualifying set."
+"Debug this Python function. It should extract the lowercase domain after the last at-sign from valid nonempty user@domain strings. Explain why it fails on ['a@b'] and supply a replacement.
+```python
+def hostnames(xs):
+    return [x.rsplit('@',1)[0].lower() for x in xs]
+```
+","The function returns ['a'] for ['a@b'], but the expected value is ['b']. The right part contains the domain. Taking the left part exposes the local identifier and groups unrelated domains under the same user name.
+```python
+def hostnames(xs):
+    return [x.rsplit('@',1)[1].lower() for x in xs]
+```
+"
+How would you structure a test for an incremental data load that must produce identical results after rerunning the same batch?,"Create a small source fixture with stable keys, duplicate events and a genuine updated record. Run the load into an isolated target, capture record counts and expected values, then run the same batch again. Assert that keys remain unique, logical values remain unchanged and committed progress is consistent. Inject a failure between data write and checkpoint where feasible, rerun and check recovery. Test deletion handling separately if supported."
+You need to ingest paginated API results that may receive new records while the extraction is running. Explain a reliable strategy.,"Prefer a stable cursor or documented snapshot token over an offset if the API supports it. Persist progress only after writing the corresponding batch successfully. Use a stable ordering and unique record identifier to handle retries. If only offset pagination exists, consider an extraction time boundary and deduplication, and acknowledge that concurrent inserts or deletes may cause gaps. Reconcile source counts when a trustworthy count is available."
+"You need to backfill 90 days of historical data, but the daily Airflow run must keep meeting its freshness target. How would you organize concurrency?","Separate backfill and current-day workloads using controlled concurrency, pools or queues and possibly dedicated compute. Ensure each historical run reads and writes its own logical data interval using deterministic partition keys. Run a small sample first, then throttle the remaining backfill against warehouse capacity and freshness metrics. Validate partitions independently and document how to resume after failure. Prevent historical work from updating current-day state accidentally."
+"Write three Python assertions for valid_keys(xs), which must accept only positive built-in integers as IDs, excluding booleans, strings and floats. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert valid_keys([]) == []
+assert valid_keys([True]) == []
+assert valid_keys([True,1,0,-3,2.0,'5',7]) == [1, 7]
+```
+Python booleans are a subclass of int. The exact type check matches this strict schema and avoids treating True as an identifier. The edge case distinguishes the expected output [] from the buggy result [True]."
+A pipeline's latest production deployment corrupts three partitions. Describe a rollback strategy that restores service without losing subsequent valid source events.,"Stop or isolate affected publication operations, identify the exact partitions and source versions, and assess downstream impact. Roll back the code or resume with the last verified artifact. Restore or recompute affected partitions from preserved raw data, incorporating legitimate newer source changes according to version rules. Avoid blindly restoring the entire table if unaffected partitions are current. Validate corrected results and communicate the recovery status to consumers."
+"Compare these two Python expressions for xs = ['z','b','z']. Which one satisfies the requirement to return the earliest zero-based position of each distinct string? Trace both results.
+```python
+A = {x:i for i,x in reversed(list(enumerate(xs)))}
+B = {x:i for i,x in enumerate(xs)}
+```
+","A gives {'z': 0, 'b': 1} and B gives {'z': 2, 'b': 1}. Choose A. A dictionary comprehension keeps the last assignment for each repeated key. Reversing the indexed pairs lets the smallest original index win. Mapping order is irrelevant."
+Your pipeline ingests a new column from a source without prior notification. What determines whether this should block production processing?,"Compare the incoming schema with the contract. An optional additive field may be compatible if existing field types and semantics remain unchanged and consumers tolerate it. A removed required field, changed type or semantic change may require blocking or quarantining the batch. Log the schema difference, inform the data owner and test affected consumers. Define compatibility rules in advance rather than making an arbitrary decision during an incident."
+"This SQLite report should list IDs of half-open sessions active at instant 15. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE sessions (id INTEGER, start INTEGER, finish INTEGER);
+```sql
+SELECT id FROM sessions WHERE start<=15 AND finish>=15 ORDER BY id
+```
+","Replace `finish>=15` with `finish>15`. The start is inclusive and the finish exclusive. A session ending at the observation instant is already inactive.
+```sql
+SELECT id FROM sessions WHERE start<=15 AND finish>15 ORDER BY id
+```
+A regression case using VALUES (1,10,15),(2,15,20),(3,14,16) returns [(1,), (2,), (3,)] before the fix and [(2,), (3,)] afterward."
+Explain how an engineer can measure whether a Python pipeline optimization actually improves runtime without changing the transformed data.,"Run the baseline and candidate against identical representative inputs, hardware and concurrency settings. Measure wall-clock time, peak memory, throughput and failure rates over several runs, accounting for warm caches. Compare output schemas, record counts, unique keys and deterministic aggregate checksums where appropriate. Use profiling to isolate slow sections before changing them. Treat a speedup as valid only if correctness checks and operational requirements still pass."
+A technical training dataset includes private database connection strings in example answers. What steps are necessary before using it to train a model?,"Remove exposed credentials and follow approved rotation and incident procedures if they were real. Replace them with synthetic placeholders that cannot access actual systems. Review the rest of the dataset for personal data, secret tokens and confidential internal endpoints. Verify rights and usage restrictions for any material before training. Do not assume a model will reliably forget sensitive strings after fine-tuning, and protect dataset storage and access."
+"Implement running(xs) in Python 3.11 to return cumulative balances for signed integer movements, starting from zero. Leave the input unchanged and show one runnable example for xs = [5,-2,4].","```python
+from itertools import accumulate
+def running(xs):
+    return list(accumulate(xs))
+
+assert running([5,-2,4]) == [5, 3, 7]
+```
+An explicit initial value emits an extra leading balance. The default addition already yields one result per movement, with the first movement as the first balance."
+"A model evaluation reports 0.90 average score, but fails almost every streaming reliability question. How should the result be communicated?","Report the overall score together with topic-level sample sizes and failure rates, because an aggregate can hide important weaknesses. Explain which streaming behaviors failed, such as duplicate delivery or late-event recovery, and whether those failures create operational risk. Use additional independently authored questions to confirm the pattern. Improve the relevant training coverage and reevaluate before describing the assistant as reliable across the entire data engineering domain."
+A transformation writes thousands of tiny files to object storage every hour. Explain how to diagnose and reduce the small-file problem.,"Inspect file count, compressed sizes, records per partition and the frequency of incremental writes. Small files add listing, open and task scheduling overhead. Choose a sensible partition strategy based on query patterns and data volume, adjust output parallelism, and run controlled compaction of finished partitions where appropriate. Maintain transactional visibility during compaction and avoid rewriting entire tables for a small change. Measure both write latency and downstream scan performance."
+"Write three Python assertions for top_two(xs), which must return up to two largest distinct integer amounts in descending order. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert top_two([]) == []
+assert top_two([1,1]) == [1]
+assert top_two([4,8,8,1]) == [8, 4]
+```
+Deduplicate before applying the limit so ties cannot occupy both positions. Sorting all unique values is appropriate for small lists. The edge case distinguishes the expected output [1] from the buggy result [1, 1]."
+"Design a compact SQLite regression fixture for this requirement to return IDs of batches whose actual count is missing or differs from the non-null expectation. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE batches (id INTEGER, expected INTEGER, actual INTEGER);
+SELECT id FROM batches WHERE actual<>expected ORDER BY id;
+```
+","```sql
+INSERT INTO batches VALUES (3, 9, NULL);
+```
+Expected rows are [(3,)]. The supplied query produces []. A missing observed count needs explicit handling because an inequality against NULL is unknown. Reconciliation should flag incomplete measurements as well as numeric discrepancies. This fixture isolates the defect using 1 row."
+"Write three Python assertions for suffixes(xs), which must remove exactly one literal .csv suffix from each filename if present using Python 3.9 or newer. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert suffixes([]) == []
+assert suffixes(['metrics']) == ['metrics']
+assert suffixes(['sales.csv','metrics','c.csv','x.txt']) == ['sales', 'metrics', 'c', 'x.txt']
+```
+rstrip treats its argument as a set of removable characters. It can truncate a valid base name even when no file extension exists. The edge case distinguishes the expected output ['metrics'] from the buggy result ['metri']."
+Explain how to safely load only updated orders using an updated_at timestamp when two source rows can share the same timestamp.,"Process a bounded time window and use a stable secondary key such as order_id for pagination, or overlap the previous watermark boundary and deduplicate by key and version. Avoid selecting only rows with updated_at strictly greater than the last timestamp if matching timestamps were partially processed. Persist the watermark only after the destination commit succeeds. For deletes or frequent concurrent updates, consider CDC and reconcile the incremental load periodically."
+"Design a retry policy for a Python ingestion client that encounters timeouts, HTTP 429 responses and malformed source payloads.","Retry transient failures such as timeouts, selected 5xx responses and rate limits, using bounded exponential backoff with jitter. Honor Retry-After when provided. Do not repeatedly retry malformed JSON or permanent authorization failures; quarantine or fail those inputs with an informative alert. Set connect and read timeouts, cap total attempts and ensure write operations use a stable idempotency key or other safe deduplication mechanism."
+"A dataset has technically valid dates, but some delivery dates precede their order dates. What type of checks are missing?","The dataset passes type validation but fails a semantic or cross-field business rule. Add a check requiring delivery time to be greater than or equal to order time for completed deliveries, allowing documented exceptions such as preorders if they apply. Verify timestamps are in a common timezone before comparing. Record violating records and counts, assess downstream impact and agree on quarantine versus correction rules with the business owner."
+"A workload can run on Spark, a cloud warehouse or a single Python process. Explain how to select an appropriate execution platform.","Estimate data volume, join complexity, latency, data locality, concurrency and operational skills. A single Python process often suits bounded ingestion and lightweight transformations. Warehouse SQL is attractive for set-based processing close to stored analytical tables. Spark helps with distributed file workloads or large transformations that need scalable compute. Prototype representative workloads and assess total cost, correctness and maintenance effort before selecting an architecture."
+"Write one SQLite query to list SKUs whose labels are NULL, empty or contain only ordinary spaces. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE catalog (sku TEXT, label TEXT);
+INSERT INTO catalog VALUES ('a','  '),('b',NULL),('c','lamp');
+```
+","```sql
+SELECT sku FROM catalog WHERE TRIM(COALESCE(label,''))='' ORDER BY sku
+```
+Expected rows are [('a',), ('b',)]. Replacing NULL catches missing values but leaves whitespace intact. SQLite TRIM without an extra argument strips ordinary spaces at both ends."
+Create a small Python generator that divides incoming records into batches of at most 500 without requiring the entire iterable in memory.,"Use a local buffer and emit each full batch, followed by the partial final batch.
+```python
+def batches(records, size=500):
+    if size <= 0:
+        raise ValueError(""size must be positive"")
+    buf = []
+    for record in records:
+        buf.append(record)
+        if len(buf) == size:
+            yield buf
+            buf = []
+    if buf:
+        yield buf
+```
+This uses memory proportional to the batch size and works for generators and streamed records. Test empty input, exact multiples and partial batches."
+"A report filters transactions by date and has an index on transaction_ts, but the query wraps the indexed column in a date conversion. Suggest an improvement.","Replace the function on the indexed timestamp with a half-open timestamp range, such as `transaction_ts >= :start_ts AND transaction_ts < :end_ts`. Calculate the start and end of the reporting day in the correct timezone before binding them. This may enable an index range scan or partition pruning, depending on the engine. Inspect the execution plan and measure actual reads and runtime to verify the benefit."
+A Synapse fact table distributes rows by region and 72% of rows have the same region. Most joins use account_id. What evidence would support changing the distribution key?,"Measure rows and processing time per distribution, then inspect query plans for movement during account joins. Benchmark a separate copy distributed by account_id with compatible join types and aligned related tables. Check for large accounts and NULL concentrations first. Compare elapsed time, bytes moved and result totals across the workload. Low regional cardinality makes a balanced hash distribution unlikely."
+How would you design alerts to avoid waking the on-call engineer for every minor retry while still catching missed delivery targets?,"Separate informative retry and resource warnings from actionable alerts that indicate sustained failure, critical quality violations or a threatened delivery target. Use thresholds and durations informed by historical behavior and stakeholder service expectations. Deduplicate related alerts and include run names, impact, relevant links and recovery guidance. Periodically review false positives and missed incidents. Keep severity rules documented so alerting remains meaningful as workloads change."
+A Python ETL job fails partway through writing a local output file. How can you prevent another process from reading incomplete results?,"Write the entire result to a temporary file in the same filesystem and close it successfully before publishing. For a local filesystem, replace the final path with `os.replace(temp_path, final_path)` when validation passes. Clean up temporary artifacts after failure, and use unique temporary names for concurrent runs. For object storage, use staged objects and a manifest or transactional table commit instead of assuming local rename semantics."
+"Implement suffixes(xs) in Python 3.11 to remove exactly one literal .csv suffix from each filename if present using Python 3.9 or newer. Leave the input unchanged and show one runnable example for xs = ['sales.csv','metrics','c.csv','x.txt'].","```python
+def suffixes(xs):
+    return [x.removesuffix('.csv') for x in xs]
+
+assert suffixes(['sales.csv','metrics','c.csv','x.txt']) == ['sales', 'metrics', 'c', 'x.txt']
+```
+rstrip treats its argument as a set of removable characters. It can truncate a valid base name even when no file extension exists."
+How should an AI coding assistant be evaluated before allowing it to propose changes to a production ETL repository?,"Use isolated representative coding tasks and require code review and automated tests before applying suggestions. Assess generated changes for functional correctness, data loss risk, idempotency, dependency changes, secrets handling and compatibility with existing schemas. Restrict execution permissions and avoid providing unnecessary sensitive data. Compare the assistant's behavior on edge cases and adversarially misleading inputs. Keep high-impact production changes subject to established human approval and rollback procedures."
+"Design a dimensional model for e-commerce sales containing orders, products, customers and shipment information. Start by defining the table grain.","Use a sales fact at order-line grain if product-level revenue analysis is required. Store quantity, line amount and discount with foreign keys to customer, product and date dimensions; retain the order identifier as a degenerate dimension if useful. Shipment events may need a separate fact at package or shipment-event grain. Document measures and avoid joining multiple fact tables directly at incompatible grains without pre-aggregation. Validate totals and dimension-key uniqueness."
+"If Redis becomes unavailable during a high-traffic dashboard period, how would you prevent fallback database queries from overloading the warehouse?","Use bounded concurrency, rate limits and a circuit breaker for fallback requests rather than sending every failed cache lookup directly to the warehouse. Serve a safe, clearly labeled recent snapshot when the product allows it, or degrade expensive dashboard features temporarily. Apply request coalescing and gradual recovery after the cache returns. Monitor database queue depth, errors and latency, and practice the failure scenario in a test environment."
+Your instruction dataset automatically generated a confident answer that references a nonexistent Spark configuration. What should you do before training?,"Treat the example as invalid until the claim can be verified against reliable documentation for the intended Spark version. Correct or remove the unsupported configuration, and inspect similar examples for systematic hallucinations. Include safe responses that acknowledge missing information instead of inventing commands. Document validation methods and keep version-sensitive details scoped. More rows do not compensate for misleading technical training targets."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE payments (id INTEGER, cents INTEGER, state TEXT);
+INSERT INTO payments VALUES (1,500,'ok'),(2,100,'failed'),(3,50,'ok');
+SELECT COALESCE(SUM(cents),0) FROM payments WHERE state='ok';
+INSERT INTO payments VALUES (4,1000,'pending');
+```
+","Before the insert the rows are [(550,)]. After adding (4,1000,'pending') the result is [(550,)]. A populated status proves a state exists. Only the explicit success state represents settled money. COALESCE handles an empty qualifying set. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Compare these two Python expressions for xs = [5,-2,4]. Which one satisfies the requirement to return cumulative balances for signed integer movements, starting from zero? Trace both results.
+```python
+from itertools import accumulate
+A = list(accumulate(xs,initial=0))
+B = list(accumulate(xs))
+```
+","A gives [0, 5, 3, 7] and B gives [5, 3, 7]. Choose B. An explicit initial value emits an extra leading balance. The default addition already yields one result per movement, with the first movement as the first balance."
+"Show how to calculate a cumulative daily revenue total from sales_by_day(sales_date, revenue) with one row per date.","Use a windowed SUM with an explicit row frame.
+```sql
+SELECT sales_date, revenue,
+ SUM(revenue) OVER (ORDER BY sales_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_revenue
+FROM sales_by_day
+ORDER BY sales_date;
+```
+Confirm each date is unique or aggregate raw transactions by date first. If the report needs dates without sales, join a calendar table and fill zero revenue before computing the running total."
+An employee asks for unrestricted access to a production data lake to investigate one customer-support issue. What access pattern should be considered?,"Identify the minimum datasets and fields needed for the investigation. Use an approved, time-limited and auditable access grant or a restricted support view rather than broad lake access. Apply masking or tokenization to unrelated personal data and ensure that the approved purpose and retention policy are followed. Revoke access when the investigation finishes. Escalate to the appropriate data owner if requested permissions exceed the established access policy."
+"Write one SQLite query to find each worker's slowest job duration in seconds. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE jobs (worker TEXT, seconds INTEGER);
+INSERT INTO jobs VALUES ('a',10),('a',20),('b',8),('b',2);
+```
+","```sql
+SELECT worker,MAX(seconds) FROM jobs GROUP BY worker ORDER BY worker
+```
+Expected rows are [('a', 20), ('b', 8)]. Larger elapsed time means slower work. The minimum answers a best-case latency question and can hide a severe delay."
+"A data product expects 99.5% of customer records to contain an email address. One daily load has 10,000 rows, of which 85 are missing email. Is it compliant?","Completeness is (10,000 - 85) / 10,000 = 99.15%. It falls below the 99.5% requirement by 0.35 percentage points, so the batch violates this rule. Confirm whether blank strings also count as missing and whether the denominator excludes any documented ineligible records. Apply the agreed severity policy, report the violation with run context and analyze the affected source before deciding whether to publish."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE ledger (seq INTEGER, delta INTEGER);
+INSERT INTO ledger VALUES (1,10),(2,-7),(3,2);
+SELECT seq,SUM(delta) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) FROM ledger ORDER BY seq;
+INSERT INTO ledger VALUES (4,-2);
+```
+","Before the insert the rows are [(1, 10), (2, 3), (3, 5)]. After adding (4,-2) the result is [(1, 10), (2, 3), (3, 5), (4, 3)]. A running balance includes every earlier movement. Limiting the frame to two transactions forgets older deposits and withdrawals. Compare the complete ordered result so a change in row membership or ordering is visible."
+Write a query that reports duplicate keys in a staging table before merging its records into a warehouse customer dimension.,"Use a quality query on the staging grain.
+```sql
+SELECT customer_id, COUNT(*) AS n
+FROM staging_customers
+GROUP BY customer_id
+HAVING COUNT(*) > 1 OR customer_id IS NULL;
+```
+If any row is returned, investigate duplicates or missing keys before merging. Resolve legitimate updates using an ordering column and deterministic tie-breaker rather than arbitrarily selecting a record. Otherwise, a merge could fail or apply an unpredictable update."
+"Write one SQLite query to return event IDs in the second hour after midnight, where minute zero is midnight. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE events (id INTEGER, minute INTEGER);
+INSERT INTO events VALUES (1,59),(2,60),(3,119),(4,120);
+```
+","```sql
+SELECT id FROM events WHERE minute>=60 AND minute<120 ORDER BY id
+```
+Expected rows are [(2,), (3,)]. Adjacent hourly windows must share a boundary without sharing an event. Minute 120 belongs to the third hour."
+"Implement window(xs) in Python 3.11 to select integer minutes in the half-open interval from 60 through just before 120, preserving order. Leave the input unchanged and show one runnable example for xs = [59,60,98,120].","```python
+def window(xs):
+    return [x for x in xs if 60<=x<120]
+
+assert window([59,60,98,120]) == [60, 98]
+```
+Minute 120 belongs to the next processing window. Including both endpoints double-counts records when adjacent batches are combined."
+"Implement gaps(xs) in Python 3.11 to return missing integers between the smallest and largest observed sequence numbers, sorted, or an empty list for no observations. Leave the input unchanged and show one runnable example for xs = [5,2,2,7].","```python
+def gaps(xs):
+    return sorted(set(range(min(xs),max(xs)+1)).difference(xs)) if xs else []
+
+assert gaps([5,2,2,7]) == [3, 4, 6]
+```
+Bounds come from actual sequence values. The row count includes duplicates and gives no information about the starting identifier. Materializing the range suits bounded spans."
+"Write one SQLite query to compute the percentage of flagged records by source rounded to two decimals for binary flags. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE logs (source TEXT, flag INTEGER);
+INSERT INTO logs VALUES ('a',1),('a',0),('a',0),('b',0);
+```
+","```sql
+SELECT source,ROUND(100.0*SUM(flag)/COUNT(*),2) FROM logs GROUP BY source ORDER BY source
+```
+Expected rows are [('a', 33.33), ('b', 0.0)]. SQLite divides integer operands using integer division. A real literal preserves the fractional part before rounding."
+"Compare threads, multiprocessing and distributed Spark for a Python workload that cleans and aggregates many files. How would you decide which to use?","Threads can help when tasks spend most of their time waiting for independent network or disk operations. Processes can help CPU-bound Python workloads but add serialization and memory overhead. Spark is appropriate when data exceeds single-machine capacity or requires large distributed joins and aggregations. Profile a representative workload first, including I/O and CPU utilization. Prefer the simplest approach that meets throughput, memory and reliability targets."
+How can a data engineering team protect personally identifiable information while maintaining useful analytics for authorized teams?,"Inventory sensitive fields and collect only what is necessary. Separate raw identifiers from analytics-ready attributes when possible, using approved tokenization or masking. Apply authentication, least-privilege authorization, encryption, audit logs and retention rules throughout the pipeline. Restrict quarantine and debug data as carefully as the primary dataset. Validate that derived datasets and joins do not inadvertently restore identifiable information, and follow the organization's applicable governance requirements."
+A pipeline depends on upstream files that occasionally arrive six hours late. How should its Airflow orchestration avoid wasted processing?,"Represent the upstream delivery as an explicit dependency or use an appropriate sensor-based wait with a timeout and efficient waiting mode where supported. Validate expected files or a completion manifest before processing. Set separate freshness targets for ingestion and publishing, and alert when expected input is late. Permit replay of the affected data interval once inputs arrive. Avoid silently publishing stale or incomplete results as a successful daily load."
+"Design a compact SQLite regression fixture for this requirement to find each worker's slowest job duration in seconds. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE jobs (worker TEXT, seconds INTEGER);
+SELECT worker,MIN(seconds) FROM jobs GROUP BY worker ORDER BY worker;
+```
+","```sql
+INSERT INTO jobs VALUES ('a', 10),('a', 20);
+```
+Expected rows are [('a', 20)]. The supplied query produces [('a', 10)]. Larger elapsed time means slower work. The minimum answers a best-case latency question and can hide a severe delay. This fixture isolates the defect using 2 rows."
+Explain how you would unit test a transformation that derives net sales by subtracting discounts from order amounts. Include important boundary cases.,"Keep the transformation independent of database and network calls so tests can provide explicit inputs. Use parameterized tests covering ordinary amounts, zero discount, full discount, missing values, negative inputs, excessive discounts and decimal rounding. Assert both the value and output type. Decide how rejected records are reported rather than assuming every input is valid. Add an integration test with a representative source file to check the expected schema."
+A stream consumer commits its source offset before writing an event to the warehouse. Describe the failure risk and a safer alternative.,"If the consumer crashes after committing the offset but before writing the event, normal recovery can skip it and cause data loss. Commit processing progress only after the destination write succeeds. A crash between write and offset update can then cause reprocessing, so make the sink idempotent using a stable event ID or coordinated transactional mechanism. Test failures at both boundaries and verify final state after recovery."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE batches (id INTEGER, expected INTEGER, actual INTEGER);
+INSERT INTO batches VALUES (1,10,10),(2,8,7),(3,9,NULL);
+SELECT id FROM batches WHERE actual IS NULL OR actual<>expected ORDER BY id;
+INSERT INTO batches VALUES (4,0,NULL);
+```
+","Before the insert the rows are [(2,), (3,)]. After adding (4,0,NULL) the result is [(2,), (3,), (4,)]. A missing observed count needs explicit handling because an inequality against NULL is unknown. Reconciliation should flag incomplete measurements as well as numeric discrepancies. Compare the complete ordered result so a change in row membership or ordering is visible."
+An expensive Python UDF categorizes numeric order totals into three bands. How could you implement the transformation more efficiently?,"Prefer Spark's built-in expressions to avoid unnecessary serialization and enable query optimization. For example, use `F.when(F.col(""total"").isNull(), ""UNKNOWN"").when(F.col(""total"") < 100, ""LOW"").when(F.col(""total"") < 500, ""MEDIUM"").otherwise(""HIGH"")`. Validate boundary conditions such as 100 and 500 and decide how negative totals should be classified. Check the query plan and compare measured performance and output with the original UDF."
+"Compare these two Python expressions for xs = [5,2,2,7]. Which one satisfies the requirement to return missing integers between the smallest and largest observed sequence numbers, sorted, or an empty list for no observations? Trace both results.
+```python
+A = sorted(set(range(min(xs),max(xs)+1)).difference(xs)) if xs else []
+B = sorted(set(range(len(xs))).difference(xs))
+```
+","A gives [3, 4, 6] and B gives [0, 1, 3]. Choose A. Bounds come from actual sequence values. The row count includes duplicates and gives no information about the starting identifier. Materializing the range suits bounded spans."
+"Design a compact SQLite regression fixture for this requirement to count outgoing links per parent after removing self-links, excluding parents without remaining links. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE links (parent INTEGER, child INTEGER);
+SELECT parent,COUNT(*) FROM links WHERE parent IS NOT NULL GROUP BY parent ORDER BY parent;
+```
+","```sql
+INSERT INTO links VALUES (3, 3);
+```
+Expected rows are []. The supplied query produces [(3, 1)]. A self-link has equal endpoints. Testing whether the parent exists does not detect that relationship. Filtering before grouping also removes empty groups. This fixture isolates the defect using 1 row."
+"Compare these two Python expressions for xs = ['B','a','a','B','B']. Which one satisfies the requirement to count occurrences of every case-sensitive string without dropping repeats? Trace both results.
+```python
+from collections import Counter
+A = dict(Counter(xs))
+B = dict(Counter(set(xs)))
+```
+","A gives {'B': 3, 'a': 2} and B gives {'a': 1, 'B': 1}. Choose A. Sets discard multiplicity before counting begins. Feed the original sequence to Counter so every occurrence contributes one unit."
+"Your extraction task records the watermark immediately after reading the source, but its downstream loading task sometimes fails. What design defect is present?","The watermark is advanced before successful delivery, so a later run might skip source records that were extracted but never committed to the warehouse. Record progress only after the corresponding target write and validation succeed. Where possible, commit progress and target updates atomically; otherwise use durable batch manifests and idempotent replay. Test an injected failure between extraction and load to demonstrate that records remain recoverable."
+"Design a compact SQLite regression fixture for this requirement to total all purchases per customer, including equally priced purchases. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE orders (customer TEXT, amount INTEGER);
+SELECT customer, SUM(DISTINCT amount) FROM orders GROUP BY customer ORDER BY customer;
+```
+","```sql
+INSERT INTO orders VALUES ('A', 10),('A', 10);
+```
+Expected rows are [('A', 20)]. The supplied query produces [('A', 10)]. DISTINCT on the amount discards legitimate purchases with equal prices. A transaction key, not the price, identifies a purchase. This fixture isolates the defect using 2 rows."
+A job fails with executor out-of-memory during a shuffle. What should the engineer inspect before simply increasing executor memory?,"Inspect partition sizes, skewed keys, spill metrics, executor concurrency, garbage collection and expensive joins or aggregations. Filter early, remove unused columns, improve shuffle partition sizing and address hot keys where possible. Check whether caching or an oversized broadcast is consuming memory. Increase resources only after locating the bottleneck, and run a representative workload to see whether the change meets both cost and runtime targets."
+"A poison message repeatedly causes a consumer to fail, preventing later events from processing. How would you manage it without hiding failures?","Distinguish a permanent validation error from a temporary downstream outage. After documented retry limits, route a truly invalid message to a controlled quarantine or dead-letter path with its original identity and failure reason. Ensure failure routing succeeds before safely advancing progress, respecting ordering requirements. Alert on permanent errors and provide a reviewed replay mechanism. Restrict access and retention for sensitive message contents."
+"Compare these two Python expressions for xs = [59,60,98,120]. Which one satisfies the requirement to select integer minutes in the half-open interval from 60 through just before 120, preserving order? Trace both results.
+```python
+A = [x for x in xs if 60<=x<120]
+B = [x for x in xs if 60<=x<=120]
+```
+","A gives [60, 98] and B gives [60, 98, 120]. Choose A. Minute 120 belongs to the next processing window. Including both endpoints double-counts records when adjacent batches are combined."
+An S3 batch manifest lists four objects with 250 rows each. Glue reads 750 rows from three objects and the workflow shows success. What should block Redshift publication?,"Require the exact expected object identities and versions before checking the 1,000-row total. This run is short one object and 250 rows. Keep the previous published version available, mark the batch incomplete and retry only the missing input where practical. Reconcile unique keys as well as counts so duplicating a different file cannot satisfy the gate."
+A SQL join between orders and order_items returns three times the original order revenue. Explain the likely issue and how to correct it.,"An order can contain several items, so joining order-level amounts to item-level rows repeats the order total. Determine the grain of each table before aggregating. For order revenue, aggregate orders directly or first aggregate items to one row per order. If analyzing item revenue, calculate quantity times unit price at item grain instead. Verify key cardinalities and reconcile totals against a trusted baseline to ensure the join has not inflated revenue."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE sales (region TEXT, value INTEGER);
+INSERT INTO sales VALUES ('N',60),('N',60),('S',100),('E',110);
+SELECT region,SUM(value) FROM sales GROUP BY region HAVING SUM(value)>100 ORDER BY region;
+INSERT INTO sales VALUES ('S',1);
+```
+","Before the insert the rows are [('E', 110), ('N', 120)]. After adding ('S',1) the result is [('E', 110), ('N', 120), ('S', 101)]. A region can exceed the threshold using several small transactions. Filtering individual sales before aggregation loses these contributions. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Write one SQLite query to keep the status with the greatest version for each id, assuming unique id-version pairs. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE revisions (id INTEGER, version INTEGER, status TEXT);
+INSERT INTO revisions VALUES (1,1,'new'),(1,2,'paid'),(2,1,'open');
+```
+","```sql
+WITH r AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY id ORDER BY version DESC) AS n FROM revisions) SELECT id,status FROM r WHERE n=1 ORDER BY id
+```
+Expected rows are [(1, 'paid'), (2, 'open')]. The row numbered one must be the newest revision within its own ID. Arrival order cannot guarantee source version order."
+A churn training dataset uses a column containing the customer's cancellation processing date. What leakage concern does this raise?,"If cancellation processing date becomes available only after a customer has decided to churn, it would not legitimately exist at the intended prediction time. The feature leaks future outcome information and can inflate offline performance. Define a prediction cutoff and include only data available before it, then build point-in-time-correct features. Evaluate on a later period or another suitable holdout and compare results against a baseline."
+Write a Python function that converts an optional dollar amount into a decimal number and handles malformed input without silently converting it to zero.,"Use Decimal to avoid binary floating-point rounding for money.
+```python
+from decimal import Decimal, InvalidOperation
+def parse_amount(value):
+    if value is None or str(value).strip() == """":
+        return None
+    try:
+        amount = Decimal(str(value).strip())
+        return amount if amount.is_finite() else None
+    except InvalidOperation:
+        return None
+```
+Track invalid nonempty values separately so a missing amount is not mistaken for a legitimate zero. Apply rounding only according to the business currency policy."
+Our Delta table has 24 hourly partitions per day. Each contains 400 files averaging 1 MB. Estimate a daily compaction plan targeting roughly 100 MB files while preserving hourly boundaries.,"Each hour contains about 400 MB, so plan for roughly four output files per hour. Across a day this changes about 9,600 files to 96 under equal compression. Compact closed hours using a supported transactional operation. Verify counts and partition totals before and after. Actual file sizes vary with encoding and compression, and recent hours may still receive updates."
+"Compare these two Python expressions for xs = [200,399,400,503,600]. Which one satisfies the requirement to return HTTP error codes from 400 through 599 in their original order? Trace both results.
+```python
+A = [x for x in xs if 400<=x<600]
+B = [x for x in xs if x>=400]
+```
+","A gives [400, 503] and B gives [400, 503, 600]. Choose A. The defined range excludes numbers beyond 599. Keeping an upper bound prevents invalid application-specific values being counted as server errors."
+"An application generates duplicate order-created events because of request retries. Should deduplication happen at the producer, the consumer or both?",Aim to prevent duplicate logical operations at the producer using idempotency keys or a suitable transactional outbox. Still design consumers to handle repeated deliveries because retries and recovery can introduce duplicates even when the producer behaves correctly. Use a stable order or event ID with documented uniqueness semantics. Do not collapse legitimate events with distinct versions. Retain deduplication state for a suitable recovery horizon and test duplicate and ordering cases.
+"Compare these two Python expressions for xs = [5,-3,0,2]. Which one satisfies the requirement to clamp each negative inventory quantity to zero while retaining every input position? Trace both results.
+```python
+A = [max(0,x) for x in xs]
+B = [x for x in xs if x>=0]
+```
+","A gives [5, 0, 0, 2] and B gives [5, 0, 2]. Choose A. Filtering removes records and shifts later positions. A per-element maximum implements a lower bound while preserving alignment with the SKU list."
+"Debug this Python function. It should split a list into successive groups of three, retaining any partial final group. Explain why it fails on [1] and supply a replacement.
+```python
+def pages(xs):
+    return [xs[i:i+3] for i in range(0,len(xs)-2,3)]
+```
+","The function returns [] for [1], but the expected value is [[1]]. Each valid starting index should produce a page. Slicing automatically stops at the end, so shortening the range incorrectly drops the remainder.
+```python
+def pages(xs):
+    return [xs[i:i+3] for i in range(0,len(xs),3)]
+```
+"
+Explain the difference between event time and processing time for a streaming dashboard that counts orders in five-minute windows.,"Event time is the timestamp representing when an order occurred in the source system. Processing time is when the streaming application handles that event. Event-time windows better reflect business activity but require handling out-of-order or late arrivals. Processing-time windows may be simpler but are affected by ingestion delays. Define a watermark and update policy based on lateness patterns, and label whether recently published window totals are provisional or final."
+A vendor uploads small metadata files and occasionally very large transaction files to S3. Which processing tasks suit Lambda versus Spark?,"Lambda is suited to lightweight event handling, basic metadata checks and starting a longer workflow, where the execution fits its resource and duration constraints. Use Spark or another scalable batch processing system for large files, distributed joins or long-running transformations. Validate object identity and avoid processing duplicate storage events as new batches. Record durable status so a failed downstream job can be retried without recreating completed outputs."
+"Write one SQLite query to return every player at the second distinct score from the top, ordered by player. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE scores (player TEXT, points INTEGER);
+INSERT INTO scores VALUES ('A',7),('B',7),('C',5),('D',1);
+```
+","```sql
+WITH r AS (SELECT player,DENSE_RANK() OVER (ORDER BY points DESC) AS pos FROM scores) SELECT player FROM r WHERE pos=2 ORDER BY player
+```
+Expected rows are [('C',)]. Ties occupy a single position in dense ranking. Ordinary ranking leaves a gap after tied leaders, which can eliminate position two."
+"Write one SQLite query to select the two highest priority ticket IDs, favoring smaller IDs on ties. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE tickets (id INTEGER, priority INTEGER);
+INSERT INTO tickets VALUES (1,2),(2,5),(3,5),(4,1);
+```
+","```sql
+SELECT id FROM tickets ORDER BY priority DESC,id ASC LIMIT 2
+```
+Expected rows are [(2,), (3,)]. An explicit secondary order makes tied selections reproducible. A reversed tie-breaker also changes which tickets survive a cutoff inside a tie."
+"Debug this Python function. It should trim and lowercase text tags, discarding empty results and preserving repeats. Explain why it fails on [' '] and supply a replacement.
+```python
+def normalize(xs):
+    return [x.strip().lower() for x in xs if x]
+```
+","The function returns [''] for [' '], but the expected value is []. A whitespace-only string is truthy before trimming. Validate the cleaned representation to prevent blank tags from entering the index.
+```python
+def normalize(xs):
+    return [x.strip().lower() for x in xs if x.strip()]
+```
+"
+Explain when a lakehouse table format with transaction logs is more appropriate than plain Parquet files in a shared data lake.,"Plain Parquet is an efficient columnar file format but does not by itself provide table-level transaction coordination. A transactional table format can support consistent snapshots, managed metadata and safe updates when implemented by compatible readers and writers. Use it when concurrent writers, merges, reproducibility or schema evolution are important. Evaluate interoperability, operational complexity and retention requirements. Simple append-only exports may not justify the extra table management."
+"Design a compact SQLite regression fixture for this requirement to select the two highest priority ticket IDs, favoring smaller IDs on ties. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE tickets (id INTEGER, priority INTEGER);
+SELECT id FROM tickets ORDER BY priority DESC,id DESC LIMIT 2;
+```
+","```sql
+INSERT INTO tickets VALUES (2, 5),(3, 5);
+```
+Expected rows are [(2,), (3,)]. The supplied query produces [(3,), (2,)]. An explicit secondary order makes tied selections reproducible. A reversed tie-breaker also changes which tickets survive a cutoff inside a tie. This fixture isolates the defect using 2 rows."
+Explain a robust way to load a daily batch of data from S3 into a warehouse without partially publishing it to consumers.,"Write validated batch files and a manifest to a staging location. Load them into a warehouse staging table using a bulk load mechanism. Reconcile expected counts, key uniqueness, schema and important totals. Publish through a supported transaction, merge, or controlled replacement strategy with deterministic batch identity. Record commit status and make the operation safe to replay. Keep the existing curated dataset available until the replacement has been validated."
+"Compare these two Python expressions for xs = ['A@SHOP.COM','b@X.Org']. Which one satisfies the requirement to extract the lowercase domain after the last at-sign from valid nonempty user@domain strings? Trace both results.
+```python
+A = [x.rsplit('@',1)[1].lower() for x in xs]
+B = [x.rsplit('@',1)[0].lower() for x in xs]
+```
+","A gives ['shop.com', 'x.org'] and B gives ['a', 'b']. Choose A. The right part contains the domain. Taking the left part exposes the local identifier and groups unrelated domains under the same user name."
+Your transformation script must log failures from a file containing email addresses and account identifiers. What would you log instead of raw rows?,"Record the pipeline run ID, source object reference, record offset or approved non-sensitive identifier, operation, exception category and validation rule. Use structured logs to support search and aggregation. Avoid including full payloads, credentials or direct personal identifiers in standard logs. If a quarantined copy is required, place it in restricted encrypted storage with retention controls. Test logging behavior with sensitive test fixtures."
+A task receives a 2 GB JSON response and tries to pass it to the next Airflow task using XCom. Propose a more reliable design.,"Store the payload in suitable durable storage and pass only metadata such as its URI, schema version, checksum and record count through XCom. The downstream task reads the object directly using scoped credentials. This avoids overloading the Airflow metadata database or XCom backend. Ensure the object path is deterministic or versioned per run, and define access control, retention and cleanup for failed and successful runs."
+"Write three Python assertions for nonnegative(xs), which must clamp each negative inventory quantity to zero while retaining every input position. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert nonnegative([]) == []
+assert nonnegative([-1]) == [0]
+assert nonnegative([5,-3,0,2]) == [5, 0, 0, 2]
+```
+Filtering removes records and shifts later positions. A per-element maximum implements a lower bound while preserving alignment with the SKU list. The edge case distinguishes the expected output [0] from the buggy result []."
+"Write one SQLite query to return IDs of batches whose actual count is missing or differs from the non-null expectation. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE batches (id INTEGER, expected INTEGER, actual INTEGER);
+INSERT INTO batches VALUES (1,10,10),(2,8,7),(3,9,NULL);
+```
+","```sql
+SELECT id FROM batches WHERE actual IS NULL OR actual<>expected ORDER BY id
+```
+Expected rows are [(2,), (3,)]. A missing observed count needs explicit handling because an inequality against NULL is unknown. Reconciliation should flag incomplete measurements as well as numeric discrepancies."
+A developer proposes copying raw customer production data into a public test repository for realistic unit tests. What alternative should be suggested?,"Do not publish raw customer information. Use small synthetic fixtures that model schemas, common patterns and edge cases without containing real identifiers or secrets. If production-like distributions are necessary, use an approved anonymized or masked dataset in the authorized test environment with restricted access and retention. Add tests for invalid types, nulls and duplicate records. Review fixtures and repository history for accidental sensitive information before committing."
+A team wants GitHub pull requests to catch breaking changes to a Python ETL pipeline before merge. What automated checks should be required?,"Run formatting and lint checks, dependency and secret scans where approved, unit tests and representative transformation integration tests. Validate the pipeline's expected schema and key business rules against controlled fixtures. Require review from an appropriate code owner and keep the main branch protected. Build a reproducible artifact after checks pass. Use isolated credentials and environments, and require controlled approvals before deploying changes that affect production data."
+"A scheduler reports success, but the warehouse has not received today's data. What observability metrics would detect this failure?","Track the actual target partition or dataset version, maximum expected event timestamp, input and output row counts, and the presence of a committed publication record. Compare measured freshness and completeness to the agreed delivery target. A scheduler success status only reflects task execution; it cannot prove a usable data product exists. Alert on missing committed data and link the incident to run metadata for investigation."
+Explain why a WHERE filter on the right table can unexpectedly remove unmatched rows from a LEFT JOIN. Give a corrected pattern.,"A predicate such as `WHERE payments.status = 'PAID'` rejects NULL-extended rows produced when no payment matches. This changes the practical behavior to an inner-style result. If the requirement is to retain all orders while attaching only paid payments, write `LEFT JOIN payments p ON p.order_id=o.order_id AND p.status='PAID'`. If you need orders that actually have a paid payment, the WHERE condition can be intentional. Verify the intended output grain."
+What metrics and logs would you use to determine whether an Airflow pipeline is reliable over several weeks?,"Track scheduled versus successful runs, end-to-end data freshness, per-task runtime percentiles, retry frequency, failure categories, quality violations and recovery time. Include run IDs and logical data intervals in structured logs, and link downstream validation outcomes. Review trends rather than treating a single green run as evidence of reliability. Define measurable thresholds with stakeholders and investigate repeated retries even if they eventually succeed."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE emails (address TEXT);
+INSERT INTO emails VALUES (' A@x '),('a@x'),('b@x');
+SELECT LOWER(TRIM(address)) AS k,COUNT(*) FROM emails GROUP BY LOWER(TRIM(address)) HAVING COUNT(*)>1 ORDER BY k;
+INSERT INTO emails VALUES ('B@x');
+```
+","Before the insert the rows are [('a@x', 2)]. After adding ('B@x') the result is [('a@x', 2), ('b@x', 2)]. Normalize before grouping so spelling variants contribute to the same count. Changing only the displayed value leaves raw groups separate. Compare the complete ordered result so a change in row membership or ordering is visible."
+How would you test a workflow before allowing it to deploy to production?,"Start by validating that the DAG imports and dependencies are correct without external side effects. Unit test business transformations with representative edge cases. Run an integration execution against isolated storage, a small test input and production-like configuration. Verify retries, bad-data handling, permissions and idempotent reruns. Use automated checks in CI and a staged release process. Confirm that monitoring and rollback instructions are usable by the on-call engineer."
+A fact table contains 600 million rows. A 40 MB dimension expands to 250 MB in memory. An executor has only 180 MB free during the join. Should I force a Spark broadcast?,"Avoid forcing the broadcast under those conditions. The expanded relation alone exceeds the measured headroom by 70 MB before accounting for concurrent tasks. Project only required columns and filter obsolete records if the data contract permits. Measure the resulting size again or use a shuffle join. Check the executed plan, spill and peak memory under production-like concurrency."
+"Implement last_state(xs) in Python 3.11 to map each string key to its last value from an ordered list of key-value pairs. Leave the input unchanged and show one runnable example for xs = [('x',1),('y',4),('x',2)].","```python
+def last_state(xs):
+    return dict(xs)
+
+assert last_state([('x',1),('y',4),('x',2)]) == {'x': 2, 'y': 4}
+```
+Later assignments to the same key replace the earlier value. Reversing the input therefore makes the oldest state win."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE scores (player TEXT, points INTEGER);
+INSERT INTO scores VALUES ('A',7),('B',7),('C',5),('D',1);
+WITH r AS (SELECT player,DENSE_RANK() OVER (ORDER BY points DESC) AS pos FROM scores) SELECT player FROM r WHERE pos=2 ORDER BY player;
+INSERT INTO scores VALUES ('E',5);
+```
+","Before the insert the rows are [('C',)]. After adding ('E',5) the result is [('C',), ('E',)]. Ties occupy a single position in dense ranking. Ordinary ranking leaves a gap after tied leaders, which can eliminate position two. Compare the complete ordered result so a change in row membership or ordering is visible."
+Explain how a pipeline can distinguish a real business day with zero orders from a source failure that delivered an empty file.,"Use expected-delivery metadata, source status or manifest counts, file integrity checks and source reconciliation rather than assuming every empty file is valid. Compare the empty result to normal business patterns, while recognizing unusual closures may be legitimate. Represent confirmed zero activity as a valid zero and unknown or missing data as a separate status. Alert on suspected missing deliveries and require the defined validation before reporting completeness."
+"This SQLite report should return event IDs in the second hour after midnight, where minute zero is midnight. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE events (id INTEGER, minute INTEGER);
+```sql
+SELECT id FROM events WHERE minute>=60 AND minute<=120 ORDER BY id
+```
+","Replace `minute<=120` with `minute<120`. Adjacent hourly windows must share a boundary without sharing an event. Minute 120 belongs to the third hour.
+```sql
+SELECT id FROM events WHERE minute>=60 AND minute<120 ORDER BY id
+```
+A regression case using VALUES (1,59),(2,60),(3,119),(4,120) returns [(2,), (3,), (4,)] before the fix and [(2,), (3,)] afterward."
+A production pipeline fails authentication after a credentials rotation. What is a safe troubleshooting sequence?,"Check whether the workload uses the expected managed identity or approved secret reference, then verify credential version, access policy and deployment configuration without printing secret values. Inspect authentication error categories and audit records. Restore service using the documented approved recovery path, such as refreshing the secret reference or rolling back configuration. Confirm connectivity in a restricted test operation and update rotation procedures to prevent mismatched credentials in future releases."
+Your model produces detailed answers but sometimes gives an unsafe instruction to delete a production warehouse table when troubleshooting. How can you improve its behavior?,"Add verified examples that distinguish diagnostic steps from destructive remediation. Expected answers should recommend inspecting logs, snapshots, keys and affected partitions first, using controlled staging and rollback plans where changes are needed. Evaluate unseen scenarios involving ambiguous requests or high-impact actions. Require explicit human review before operational execution and restrict the assistant's permissions. Prefer measurable correctness and safe recovery over confident but irreversible advice."
+A Databricks pipeline receives a version 8 delete followed by a delayed version 7 update for the same customer. A physical delete allowed the old row to reappear. Design a fix.,"Keep a tombstone with the customer key, latest source version 8 and deleted flag, subject to retention requirements. Apply changes only when their version exceeds the stored version. Exclude deleted records from the current view. Version 7 is ignored and a legitimate version 9 recreation can be accepted under the agreed source rules. Test replay after compaction as well."
+"Design a compact SQLite regression fixture for this requirement to compute daily change against the previous observed row, leaving the first change unknown, with one row per day. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE traffic (day INTEGER, hits INTEGER);
+SELECT day,hits-LEAD(hits) OVER (ORDER BY day) FROM traffic ORDER BY day;
+```
+","```sql
+INSERT INTO traffic VALUES (1, 30),(2, 24);
+```
+Expected rows are [(1, None), (2, -6)]. The supplied query produces [(1, 6), (2, None)]. LAG looks backward in ascending time. LEAD compares against a future observation and moves the missing comparison to the final day. This fixture isolates the defect using 2 rows."
+"Design data-quality checks for a payment table where each successful payment must have a unique payment ID, nonnegative amount and valid currency.","Validate payment ID presence and uniqueness, amount parsing and allowed range, and currency membership in the approved reference set. Check required timestamps, statuses and relationships to orders when those requirements apply. Define the expected grain and status semantics before rejecting records. Record rule-level invalid counts, quarantine failures securely and compare source and target totals. Gate publication based on the agreed severity of each rule."
+"Write three Python assertions for counts(xs), which must count occurrences of every case-sensitive string without dropping repeats. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert counts([]) == {}
+assert counts(['a','a']) == {'a': 2}
+assert counts(['B','a','a','B','B']) == {'B': 3, 'a': 2}
+```
+Sets discard multiplicity before counting begins. Feed the original sequence to Counter so every occurrence contributes one unit. The edge case distinguishes the expected output {'a': 2} from the buggy result {'a': 1}."
+"Compare a data lake, a warehouse and a lakehouse for an organization that needs raw retention, structured financial reporting and data science.","A lake provides flexible storage for raw and diverse data, but requires explicit metadata, governance and processing practices. A warehouse is optimized for structured analytics, SQL workloads and managed reporting. A lakehouse adds table-management capabilities on lake storage to support multiple analytical workloads with consistent snapshots. The architecture may combine these patterns. Choose according to governance, access methods, concurrency, operational requirements and cost, rather than assuming every use case needs the same platform."
+Design a Kafka-based order event pipeline that supports near real-time analytics while tolerating downstream outages.,"Publish validated events with stable IDs and order-related partition keys. Consumers transform records and write to a durable sink using transactionally coordinated offsets where supported or idempotent writes otherwise. Configure retention to cover the expected recovery window and monitor consumer lag, producer errors and sink health. Apply bounded backpressure during outages, and use a quarantine mechanism for permanent invalid events. Reconcile recovered events against source or batch totals."
+"Implement unique_ids(xs) in Python 3.11 to keep each integer ID once in first-seen order. Leave the input unchanged and show one runnable example for xs = [9,2,9,1].","```python
+def unique_ids(xs):
+    return list(dict.fromkeys(xs))
+
+assert unique_ids([9,2,9,1]) == [9, 2, 1]
+```
+Sorting changes arrival order. Dictionary keys retain the first insertion position and repeating a key does not move it."
+How would you safely change a Spark table schema to add an optional field without breaking existing consumers?,"Identify downstream consumers and distinguish additive nullable changes from incompatible type or name changes. Update the published schema contract and test that existing queries can still operate when older files do not contain the field. Use the table format's supported schema-evolution mechanism, preserving the old dataset or snapshot for rollback. Backfill only if required by business semantics and monitor missing-field rates and downstream jobs after deployment."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE samples (device TEXT, reading INTEGER);
+INSERT INTO samples VALUES ('a',10),('a',NULL),('b',0),('b',4);
+SELECT device,AVG(reading) FROM samples GROUP BY device ORDER BY device;
+INSERT INTO samples VALUES ('b',NULL);
+```
+","Before the insert the rows are [('a', 10.0), ('b', 2.0)]. After adding ('b',NULL) the result is [('a', 10.0), ('b', 2.0)]. AVG excludes NULL observations. Filling them first adds invented measurements and increases the denominator. An entirely missing group should remain unknown. Compare the complete ordered result so a change in row membership or ordering is visible."
+"A dashboard allows events that arrive up to 20 minutes late, but a source event is delivered 35 minutes after its event timestamp. What should the pipeline do?","Follow a documented late-data policy. The event may arrive after the normal watermark and be excluded from standard window updates, depending on the streaming implementation. Preserve it in an audit or late-event path instead of silently losing it. Decide whether to recompute or correct affected windows through a backfill process. Monitor the fraction of events exceeding the allowed lateness and review the policy with stakeholders if delays become common."
+"Write three Python assertions for errors(xs), which must return HTTP error codes from 400 through 599 in their original order. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert errors([]) == []
+assert errors([600]) == []
+assert errors([200,399,400,503,600]) == [400, 503]
+```
+The defined range excludes numbers beyond 599. Keeping an upper bound prevents invalid application-specific values being counted as server errors. The edge case distinguishes the expected output [] from the buggy result [600]."
+"Implement pairs(xs) in Python 3.11 to flatten one level of nested lists while keeping order and duplicate values. Leave the input unchanged and show one runnable example for xs = [[1,2],[],[1,4]].","```python
+def pairs(xs):
+    return [v for group in xs for v in group]
+
+assert pairs([[1,2],[],[1,4]]) == [1, 2, 1, 4]
+```
+Each group can contribute multiple entries. Slicing to one element silently loses subsequent records while empty groups should contribute nothing."
+"Implement normalize(xs) in Python 3.11 to trim and lowercase text tags, discarding empty results and preserving repeats. Leave the input unchanged and show one runnable example for xs = [' A ','  ','Blue','A'].","```python
+def normalize(xs):
+    return [x.strip().lower() for x in xs if x.strip()]
+
+assert normalize([' A ','  ','Blue','A']) == ['a', 'blue', 'a']
+```
+A whitespace-only string is truthy before trimming. Validate the cleaned representation to prevent blank tags from entering the index."
+"An ingestion pipeline reports 1,000 input rows, 970 accepted records, and 25 rejected records. What discrepancy should be investigated?","The accepted plus rejected counts sum to 995, leaving five input rows unaccounted for. First confirm the counting units match and whether explicit duplicate removal or another classification explains those rows. If not, investigate parsing or filtering stages for silent drops. Reconcile every input to an output or documented disposition, record the metrics by batch, and prevent publication if the discrepancy violates the agreed quality rule."
+A Databricks job updates a dimension from incoming customer revisions. How would you prevent late older updates from replacing newer information?,"Deduplicate the input to one eligible record per customer using a reliable source version and deterministic tie-breaker. In the target merge, update an existing customer only when the incoming version is newer than the stored version; insert only genuinely new keys. Define conflict handling for identical versions with different payloads. Test reruns, late delivery and concurrent writes, and retain sufficient change history when audit requirements apply."
+Describe how you would investigate a slow query that joins a billion-row transaction table to a relatively small merchant dimension.,"Inspect the execution plan for scanned partitions, estimated and actual cardinalities, join method, spills and data movement. Verify filter selectivity, table statistics, matching data types and join-key uniqueness. Project only needed columns and consider pre-aggregation when the report allows it. Choose appropriate indexes, clustering or distribution depending on the warehouse engine. Compare before-and-after metrics with an identical query shape and confirm the results are unchanged."
+Design evaluation criteria for an AI assistant that generates Python and SQL solutions for data engineers.,"Evaluate technical correctness with executable code tests or verified reference results where feasible. Measure whether solutions handle stated requirements, edge cases, data grain, failure recovery and security constraints. For conceptual answers, use a rubric for grounded accuracy, relevance and clarity, with human review of uncertain cases. Compare against a baseline on unseen prompts, report failures by topic and avoid presenting automated text similarity as proof that a solution works."
+"Compare these two Python expressions for xs = [9,2,9,1]. Which one satisfies the requirement to keep each integer ID once in first-seen order? Trace both results.
+```python
+A = sorted(set(xs))
+B = list(dict.fromkeys(xs))
+```
+","A gives [1, 2, 9] and B gives [9, 2, 1]. Choose B. Sorting changes arrival order. Dictionary keys retain the first insertion position and repeating a key does not move it."
+"This SQLite report should count different visitors on each day. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE visits (visitor TEXT, day INTEGER);
+```sql
+SELECT day, COUNT(*) FROM visits GROUP BY day ORDER BY day
+```
+","Replace `COUNT(*)` with `COUNT(DISTINCT visitor)`. The log records visits at event grain. Repeated activity by one visitor increases event volume without increasing daily reach.
+```sql
+SELECT day, COUNT(DISTINCT visitor) FROM visits GROUP BY day ORDER BY day
+```
+A regression case using VALUES ('a',1),('a',1),('b',1),('a',2) returns [(1, 3), (2, 1)] before the fix and [(1, 2), (2, 1)] afterward."
+"Implement nonnegative(xs) in Python 3.11 to clamp each negative inventory quantity to zero while retaining every input position. Leave the input unchanged and show one runnable example for xs = [5,-3,0,2].","```python
+def nonnegative(xs):
+    return [max(0,x) for x in xs]
+
+assert nonnegative([5,-3,0,2]) == [5, 0, 0, 2]
+```
+Filtering removes records and shifts later positions. A per-element maximum implements a lower bound while preserving alignment with the SKU list."
+Compare offset pagination and cursor pagination for an API that serves millions of warehouse-backed transaction records.,"Offset pagination is easy to implement but deep offsets can be expensive and changing data can shift record positions. Cursor pagination advances using a stable ordered key, such as timestamp plus transaction ID, and often improves scalability and consistency. It requires deterministic ordering and carefully encoded or validated continuation tokens. Define snapshot semantics if the client expects a fixed result set while records are changing."
+"Design a compact SQLite regression fixture for this requirement to calculate the average observed reading per device, preserving measured zeros. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE samples (device TEXT, reading INTEGER);
+SELECT device,AVG(COALESCE(reading,0)) FROM samples GROUP BY device ORDER BY device;
+```
+","```sql
+INSERT INTO samples VALUES ('a', NULL);
+```
+Expected rows are [('a', None)]. The supplied query produces [('a', 0.0)]. AVG excludes NULL observations. Filling them first adds invented measurements and increases the denominator. An entirely missing group should remain unknown. This fixture isolates the defect using 1 row."
+"Design a compact SQLite regression fixture for this requirement to return regions whose combined sales exceed 100, with their totals. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE sales (region TEXT, value INTEGER);
+SELECT region,SUM(value) FROM sales WHERE value>100 GROUP BY region HAVING SUM(value)>100 ORDER BY region;
+```
+","```sql
+INSERT INTO sales VALUES ('N', 60),('N', 60);
+```
+Expected rows are [('N', 120)]. The supplied query produces []. A region can exceed the threshold using several small transactions. Filtering individual sales before aggregation loses these contributions. This fixture isolates the defect using 2 rows."
+"Implement known(xs) in Python 3.11 to remove only None values from a list of integers or None. Leave the input unchanged and show one runnable example for xs = [0,None,-2,4].","```python
+def known(xs):
+    return [x for x in xs if x is not None]
+
+assert known([0,None,-2,4]) == [0, -2, 4]
+```
+Zero is a valid measurement even though its truth value is false. An explicit identity check removes only missing observations."
+"This SQLite report should list order IDs for which no refund amount has been recorded, distinguishing zero from unknown. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE orders (id INTEGER, refund INTEGER);
+```sql
+SELECT id FROM orders WHERE refund = NULL ORDER BY id
+```
+","Replace `refund = NULL` with `refund IS NULL`. Equality with NULL evaluates to unknown. IS NULL explicitly tests missingness and leaves recorded zero amounts untouched.
+```sql
+SELECT id FROM orders WHERE refund IS NULL ORDER BY id
+```
+A regression case using VALUES (1,NULL),(2,0),(3,5) returns [] before the fix and [(1,)] afterward."
+"Compare these two Python expressions for xs = [' A ','  ','Blue','A']. Which one satisfies the requirement to trim and lowercase text tags, discarding empty results and preserving repeats? Trace both results.
+```python
+A = [x.strip().lower() for x in xs if x.strip()]
+B = [x.strip().lower() for x in xs if x]
+```
+","A gives ['a', 'blue', 'a'] and B gives ['a', '', 'blue', 'a']. Choose A. A whitespace-only string is truthy before trimming. Validate the cleaned representation to prevent blank tags from entering the index."
+"Compare these two Python expressions for xs = [[1,2],[],[1,4]]. Which one satisfies the requirement to flatten one level of nested lists while keeping order and duplicate values? Trace both results.
+```python
+A = [v for group in xs for v in group]
+B = [v for group in xs for v in group[:1]]
+```
+","A gives [1, 2, 1, 4] and B gives [1, 1]. Choose A. Each group can contribute multiple entries. Slicing to one element silently loses subsequent records while empty groups should contribute nothing."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE stock (sku TEXT, qty INTEGER);
+INSERT INTO stock VALUES ('x',3),('x',-3),('y',-2),('z',4);
+SELECT sku FROM stock GROUP BY sku HAVING SUM(qty)<=0 ORDER BY sku;
+INSERT INTO stock VALUES ('z',-4);
+```
+","Before the insert the rows are [('x',), ('y',)]. After adding ('z',-4) the result is [('x',), ('y',), ('z',)]. An exact sellout has a balance of zero. A strict inequality detects overselling but misses those sellouts. Compare the complete ordered result so a change in row membership or ordering is visible."
+Your streaming ingestion application sees a tenfold traffic increase during a promotion. What should you inspect in an AWS-based streaming architecture?,"Check source producer error and throttling rates, stream capacity, partition or shard distribution, consumer lag, processing duration and downstream write throughput. Determine whether traffic is balanced across partition keys. Scale the constrained component and use buffering or backpressure rather than dropping events or overwhelming the sink. Ensure consumers handle duplicate deliveries. Load-test the recovered design and confirm end-to-end freshness, error rate and cost under sustained traffic."
+A developer has hardcoded an AWS access key inside a pipeline notebook. Explain how you would remediate the problem and avoid recurrence.,"Treat the credential as potentially exposed and follow the organization's rotation and incident process. Remove it from source code, review version history and access logs, and replace static keys with a properly scoped workload identity or approved credential mechanism. Retrieve other secrets through a managed secret store at runtime. Add secret scanning, code review and least-privilege access checks. Do not merely delete the latest notebook cell while leaving the credential active."
+Your validation quarantine contains failed payment rows including sensitive fields. How should access and retention be handled?,"Store quarantined rows in a restricted location using the same or stronger access controls as the main payment dataset. Limit access to approved operational roles, encrypt data, audit reads and apply the defined retention period. Prefer storing minimal details needed for diagnosis when raw fields are unnecessary. Coordinate secure replay and cleanup. Never expose failed records in general monitoring dashboards or unrestricted issue tickets."
+"This SQLite report should calculate total settled cents, counting only state ok and returning zero for no matches. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE payments (id INTEGER, cents INTEGER, state TEXT);
+```sql
+SELECT COALESCE(SUM(cents),0) FROM payments WHERE state IS NOT NULL
+```
+","Replace `WHERE state IS NOT NULL` with `WHERE state='ok'`. A populated status proves a state exists. Only the explicit success state represents settled money. COALESCE handles an empty qualifying set.
+```sql
+SELECT COALESCE(SUM(cents),0) FROM payments WHERE state='ok'
+```
+A regression case using VALUES (1,500,'ok'),(2,100,'failed'),(3,50,'ok') returns [(650,)] before the fix and [(550,)] afterward."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE catalog (sku TEXT, label TEXT);
+INSERT INTO catalog VALUES ('a','  '),('b',NULL),('c','lamp');
+SELECT sku FROM catalog WHERE TRIM(COALESCE(label,''))='' ORDER BY sku;
+INSERT INTO catalog VALUES ('d',' ');
+```
+","Before the insert the rows are [('a',), ('b',)]. After adding ('d',' ') the result is [('a',), ('b',), ('d',)]. Replacing NULL catches missing values but leaves whitespace intact. SQLite TRIM without an extra argument strips ordinary spaces at both ends. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Design a compact SQLite regression fixture for this requirement to keep the status with the greatest version for each id, assuming unique id-version pairs. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE revisions (id INTEGER, version INTEGER, status TEXT);
+WITH r AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY id ORDER BY version ASC) AS n FROM revisions) SELECT id,status FROM r WHERE n=1 ORDER BY id;
+```
+","```sql
+INSERT INTO revisions VALUES (1, 1, 'new'),(1, 2, 'paid');
+```
+Expected rows are [(1, 'paid')]. The supplied query produces [(1, 'new')]. The row numbered one must be the newest revision within its own ID. Arrival order cannot guarantee source version order. This fixture isolates the defect using 2 rows."
+"This SQLite report should compute daily change against the previous observed row, leaving the first change unknown, with one row per day. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE traffic (day INTEGER, hits INTEGER);
+```sql
+SELECT day,hits-LEAD(hits) OVER (ORDER BY day) FROM traffic ORDER BY day
+```
+","Replace `LEAD(hits)` with `LAG(hits)`. LAG looks backward in ascending time. LEAD compares against a future observation and moves the missing comparison to the final day.
+```sql
+SELECT day,hits-LAG(hits) OVER (ORDER BY day) FROM traffic ORDER BY day
+```
+A regression case using VALUES (1,30),(2,24),(3,32) returns [(1, 6), (2, -8), (3, None)] before the fix and [(1, None), (2, -6), (3, 8)] afterward."
+"Write three Python assertions for window(xs), which must select integer minutes in the half-open interval from 60 through just before 120, preserving order. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert window([]) == []
+assert window([120]) == []
+assert window([59,60,98,120]) == [60, 98]
+```
+Minute 120 belongs to the next processing window. Including both endpoints double-counts records when adjacent batches are combined. The edge case distinguishes the expected output [] from the buggy result [120]."
+"Design a compact SQLite regression fixture for this requirement to count different visitors on each day. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE visits (visitor TEXT, day INTEGER);
+SELECT day, COUNT(*) FROM visits GROUP BY day ORDER BY day;
+```
+","```sql
+INSERT INTO visits VALUES ('a', 1),('a', 1);
+```
+Expected rows are [(1, 1)]. The supplied query produces [(1, 2)]. The log records visits at event grain. Repeated activity by one visitor increases event volume without increasing daily reach. This fixture isolates the defect using 2 rows."
+"Write three Python assertions for hostnames(xs), which must extract the lowercase domain after the last at-sign from valid nonempty user@domain strings. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert hostnames([]) == []
+assert hostnames(['a@b']) == ['b']
+assert hostnames(['A@SHOP.COM','b@X.Org']) == ['shop.com', 'x.org']
+```
+The right part contains the domain. Taking the left part exposes the local identifier and groups unrelated domains under the same user name. The edge case distinguishes the expected output ['b'] from the buggy result ['a']."
+"Debug this Python function. It should keep each integer ID once in first-seen order. Explain why it fails on [3,1,3] and supply a replacement.
+```python
+def unique_ids(xs):
+    return sorted(set(xs))
+```
+","The function returns [1, 3] for [3,1,3], but the expected value is [3, 1]. Sorting changes arrival order. Dictionary keys retain the first insertion position and repeating a key does not move it.
+```python
+def unique_ids(xs):
+    return list(dict.fromkeys(xs))
+```
+"
+"Design a compact SQLite regression fixture for this requirement to calculate total settled cents, counting only state ok and returning zero for no matches. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE payments (id INTEGER, cents INTEGER, state TEXT);
+SELECT COALESCE(SUM(cents),0) FROM payments WHERE state IS NOT NULL;
+```
+","```sql
+INSERT INTO payments VALUES (2, 100, 'failed');
+```
+Expected rows are [(0,)]. The supplied query produces [(100,)]. A populated status proves a state exists. Only the explicit success state represents settled money. COALESCE handles an empty qualifying set. This fixture isolates the defect using 1 row."
+"A manager wants the second-highest distinct employee salary, not simply the second row after sorting. How would you write portable SQL?","Use DENSE_RANK to handle ties and return the second distinct salary.
+```sql
+WITH ranked AS (
+ SELECT salary, DENSE_RANK() OVER (ORDER BY salary DESC) AS rnk
+ FROM employees WHERE salary IS NOT NULL
+)
+SELECT DISTINCT salary FROM ranked WHERE rnk = 2;
+```
+If only one distinct non-null salary exists, the result is empty. Explain that ROW_NUMBER would count individual rows and produce the wrong answer when employees share the highest salary."
+"A warehouse load must never start until its staging data has been checked for missing columns, invalid keys and duplicates. Describe a workflow contract.","Separate ingestion, schema validation, business-key validation and publication into identifiable stages. Keep each stage's metrics keyed by the run and source dataset. Apply hard-failure rules for incompatible schemas or invalid primary keys, and documented tolerances for less critical issues. Publish only after mandatory checks succeed and record the accepted dataset version. Include clear quarantine locations and instructions so a failed run can be diagnosed and replayed."
+"Implement deltas(xs) in Python 3.11 to compute successive changes in readings as current minus previous. Leave the input unchanged and show one runnable example for xs = [5,9,3,3].","```python
+def deltas(xs):
+    return [b-a for a,b in zip(xs,xs[1:])]
+
+assert deltas([5,9,3,3]) == [4, -6, 0]
+```
+The second member of each adjacent pair is the current reading. Reversing subtraction swaps the signs of increases and decreases."
+"Compare these two Python expressions for xs = [5,9,3,3]. Which one satisfies the requirement to compute successive changes in readings as current minus previous? Trace both results.
+```python
+A = [a-b for a,b in zip(xs,xs[1:])]
+B = [b-a for a,b in zip(xs,xs[1:])]
+```
+","A gives [-4, 6, 0] and B gives [4, -6, 0]. Choose B. The second member of each adjacent pair is the current reading. Reversing subtraction swaps the signs of increases and decreases."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE events (id INTEGER, minute INTEGER);
+INSERT INTO events VALUES (1,59),(2,60),(3,119),(4,120);
+SELECT id FROM events WHERE minute>=60 AND minute<120 ORDER BY id;
+INSERT INTO events VALUES (5,120);
+```
+","Before the insert the rows are [(2,), (3,)]. After adding (5,120) the result is [(2,), (3,)]. Adjacent hourly windows must share a boundary without sharing an event. Minute 120 belongs to the third hour. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Design an AWS pipeline that ingests daily CSV files, validates them, transforms millions of rows and exposes curated warehouse data to analysts.","Land files in an immutable raw S3 prefix with source and batch metadata. Trigger a workflow when a completion manifest arrives; use Glue or another distributed processing service for validation and transformations, writing curated Parquet. Load or expose the curated data to Redshift using an appropriate loading pattern. Keep schema and partition metadata in a catalog. Use scoped IAM roles, encryption, data quality checks and alerts for freshness and failed processing."
+"Write SQL that selects customers who have never placed an order, accounting for missing customer_id values in the order table.","Use NOT EXISTS rather than NOT IN, because a NULL in a NOT IN subquery can make comparisons unknown.
+```sql
+SELECT c.customer_id, c.name
+FROM customers c
+WHERE NOT EXISTS (
+ SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id
+);
+```
+Validate that customer identifiers are non-null. An equivalent anti-join is possible, but NOT EXISTS directly expresses the absence of a matching order."
+"Write three Python assertions for last_state(xs), which must map each string key to its last value from an ordered list of key-value pairs. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert last_state([]) == {}
+assert last_state([('k',1),('k',0)]) == {'k': 0}
+assert last_state([('x',1),('y',4),('x',2)]) == {'x': 2, 'y': 4}
+```
+Later assignments to the same key replace the earlier value. Reversing the input therefore makes the oldest state win. The edge case distinguishes the expected output {'k': 0} from the buggy result {'k': 1}."
+"Compare these two Python expressions for xs = [4,8,8,1]. Which one satisfies the requirement to return up to two largest distinct integer amounts in descending order? Trace both results.
+```python
+A = sorted(xs,reverse=True)[:2]
+B = sorted(set(xs),reverse=True)[:2]
+```
+","A gives [8, 8] and B gives [8, 4]. Choose B. Deduplicate before applying the limit so ties cannot occupy both positions. Sorting all unique values is appropriate for small lists."
+"Debug this Python function. It should select integer minutes in the half-open interval from 60 through just before 120, preserving order. Explain why it fails on [120] and supply a replacement.
+```python
+def window(xs):
+    return [x for x in xs if 60<=x<=120]
+```
+","The function returns [120] for [120], but the expected value is []. Minute 120 belongs to the next processing window. Including both endpoints double-counts records when adjacent batches are combined.
+```python
+def window(xs):
+    return [x for x in xs if 60<=x<120]
+```
+"
+An AWS Glue transformation becomes slower as historical files accumulate in S3. What changes would you consider before increasing compute?,"Identify whether file listing, full scans, shuffles or output writes dominate runtime. Filter by the expected partition range, use columnar formats and select only needed fields. Implement incremental processing with a carefully managed watermark or appropriate bookmark mechanism, including a replay strategy. Compact small files when that is the bottleneck. Confirm schema compatibility and compare processed bytes, runtime and cost for equivalent inputs."
+"Implement unpaid(xs) in Python 3.11 to list order IDs from dictionaries where paid is explicitly False, excluding missing and None statuses. Leave the input unchanged and show one runnable example for xs = [{'id':1,'paid':False},{'id':2},{'id':3,'paid':None}].","```python
+def unpaid(xs):
+    return [r['id'] for r in xs if r.get('paid') is False]
+
+assert unpaid([{'id':1,'paid':False},{'id':2},{'id':3,'paid':None}]) == [1]
+```
+An unknown payment state must remain distinguishable from an explicit negative. The identity test accepts only the boolean False."
+A fact table contains both daily product inventory and individual product sales. Why is combining these measures at one grain risky?,"Daily inventory snapshots and sales transactions describe different business events. Joining them without a consistent grain can repeat stock levels across sales rows or make inventory totals misleading over time. Use separate fact tables, document each grain and calculate inventory metrics using suitable snapshot semantics. Combine them through conformed product and date dimensions or aggregate each to the same reporting grain before joining."
+"Debug this Python function. It should return HTTP error codes from 400 through 599 in their original order. Explain why it fails on [600] and supply a replacement.
+```python
+def errors(xs):
+    return [x for x in xs if x>=400]
+```
+","The function returns [600] for [600], but the expected value is []. The defined range excludes numbers beyond 599. Keeping an upper bound prevents invalid application-specific values being counted as server errors.
+```python
+def errors(xs):
+    return [x for x in xs if 400<=x<600]
+```
+"
+"This SQLite report should keep the status with the greatest version for each id, assuming unique id-version pairs. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE revisions (id INTEGER, version INTEGER, status TEXT);
+```sql
+WITH r AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY id ORDER BY version ASC) AS n FROM revisions) SELECT id,status FROM r WHERE n=1 ORDER BY id
+```
+","Replace `version ASC` with `version DESC`. The row numbered one must be the newest revision within its own ID. Arrival order cannot guarantee source version order.
+```sql
+WITH r AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY id ORDER BY version DESC) AS n FROM revisions) SELECT id,status FROM r WHERE n=1 ORDER BY id
+```
+A regression case using VALUES (1,1,'new'),(1,2,'paid'),(2,1,'open') returns [(1, 'new'), (2, 'open')] before the fix and [(1, 'paid'), (2, 'open')] afterward."
+"Debug this Python function. It should compute successive changes in readings as current minus previous. Explain why it fails on [2,3] and supply a replacement.
+```python
+def deltas(xs):
+    return [a-b for a,b in zip(xs,xs[1:])]
+```
+","The function returns [-1] for [2,3], but the expected value is [1]. The second member of each adjacent pair is the current reading. Reversing subtraction swaps the signs of increases and decreases.
+```python
+def deltas(xs):
+    return [b-a for a,b in zip(xs,xs[1:])]
+```
+"
+"Compare these two Python expressions for xs = [0,None,-2,4]. Which one satisfies the requirement to remove only None values from a list of integers or None? Trace both results.
+```python
+A = [x for x in xs if x is not None]
+B = [x for x in xs if x]
+```
+","A gives [0, -2, 4] and B gives [-2, 4]. Choose A. Zero is a valid measurement even though its truth value is false. An explicit identity check removes only missing observations."
+A Python transformation appears correct in unit tests but fails when executed against the actual warehouse. What tests might be missing?,"Unit tests validate isolated logic using controlled inputs but may miss type conversion, SQL dialect behavior, constraints, transaction semantics and permissions. Add integration tests against a compatible isolated database or warehouse environment. Include representative edge cases and verify bulk-load behavior and rollback. Add contract tests for source and target schema changes. Keep tests reproducible and avoid using unrestricted production data or credentials."
+A team adds retries to every task and declares the pipeline reliable. Explain why this is insufficient.,"Retries mitigate some transient errors but cannot fix incompatible schemas, deterministic bugs, duplicate-producing writes, missing source obligations or silent data corruption. Establish explicit reliability targets and use idempotent processing, validation, observability and controlled recovery. Set retry limits according to failure type and time budget. Test permanent failures and replay scenarios. Monitor successful delivery and data correctness, not only scheduler success rates."
+"Write three Python assertions for unique_ids(xs), which must keep each integer ID once in first-seen order. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert unique_ids([]) == []
+assert unique_ids([3,1,3]) == [3, 1]
+assert unique_ids([9,2,9,1]) == [9, 2, 1]
+```
+Sorting changes arrival order. Dictionary keys retain the first insertion position and repeating a key does not move it. The edge case distinguishes the expected output [3, 1] from the buggy result [1, 3]."
+"Design a compact SQLite regression fixture for this requirement to return every player at the second distinct score from the top, ordered by player. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE scores (player TEXT, points INTEGER);
+WITH r AS (SELECT player,RANK() OVER (ORDER BY points DESC) AS pos FROM scores) SELECT player FROM r WHERE pos=2 ORDER BY player;
+```
+","```sql
+INSERT INTO scores VALUES ('A', 7),('B', 7),('C', 5);
+```
+Expected rows are [('C',)]. The supplied query produces []. Ties occupy a single position in dense ranking. Ordinary ranking leaves a gap after tied leaders, which can eliminate position two. This fixture isolates the defect using 3 rows."
+What advantages does a star schema provide for a sales analytics workload compared with a heavily normalized transactional model?,"A star schema exposes a fact table and descriptive dimensions with a clear analytical grain. It can simplify aggregation and filtering and reduce the number of joins needed for common reporting queries. A normalized transactional model prioritizes integrity and efficient updates and may require additional joins for analytics. Star design does not automatically guarantee better performance; validate actual queries, dimension size and engine features, and preserve source lineage."
+A pipeline suddenly takes twice as long as its typical runtime although input volume has not increased. What information would you gather?,"Compare task runtimes, infrastructure utilization, data distribution, query plans, network and sink latency, and recent changes to code, dependencies or configuration. Look for skew, lock contention, cold caches, increased retry rates or a shared resource bottleneck. Reproduce the issue with a consistent input when possible. Make one targeted change after identifying evidence, then compare both performance and correctness metrics against the baseline."
+"This SQLite report should find each worker's slowest job duration in seconds. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE jobs (worker TEXT, seconds INTEGER);
+```sql
+SELECT worker,MIN(seconds) FROM jobs GROUP BY worker ORDER BY worker
+```
+","Replace `MIN(seconds)` with `MAX(seconds)`. Larger elapsed time means slower work. The minimum answers a best-case latency question and can hide a severe delay.
+```sql
+SELECT worker,MAX(seconds) FROM jobs GROUP BY worker ORDER BY worker
+```
+A regression case using VALUES ('a',10),('a',20),('b',8),('b',2) returns [('a', 10), ('b', 2)] before the fix and [('a', 20), ('b', 8)] afterward."
+"Write one SQLite query to list IDs of half-open sessions active at instant 15. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE sessions (id INTEGER, start INTEGER, finish INTEGER);
+INSERT INTO sessions VALUES (1,10,15),(2,15,20),(3,14,16);
+```
+","```sql
+SELECT id FROM sessions WHERE start<=15 AND finish>15 ORDER BY id
+```
+Expected rows are [(2,), (3,)]. The start is inclusive and the finish exclusive. A session ending at the observation instant is already inactive."
+A dashboard reads an expensive query for every page view. How would you cache results while protecting data freshness and security?,"Identify queries that are repeatedly requested with identical filters and access permissions. Cache results using a key that includes dataset version or freshness window, relevant parameters and authorization scope. Set expiration and invalidation based on the reporting requirement. Prevent cache stampedes through controlled refresh or request coalescing. Never share cached results across authorization boundaries. Measure hit rates, latency, staleness and warehouse load to evaluate whether caching helps."
+"A Kafka consumer group has 12 partitions and 18 consumers. Each active consumer processes 300 events per second. Input is 4,200 per second. Estimate the backlog after ten minutes starting at zero.","At most 12 consumers can own partitions concurrently in this group. With balanced traffic and sustained rates the upper processing rate is 3,600 events per second. The deficit is 600 per second, or 360,000 events in 600 seconds. Check partition skew and sink latency before increasing capacity. Extra idle consumers alone cannot close the gap."
+Your API extraction script stores a million JSON objects in a list before writing them. How would you refactor it to reduce memory pressure?,"Change the extractor into a generator that yields an individual record or page at a time. Consume it in bounded batches and write each batch to durable storage. Separate fetching, validation and writing so each component can be tested independently. Avoid collecting the generator back into a list. Measure peak resident memory and verify that the new process returns the same records as the old implementation."
+"Given orders(customer_id, amount) and customers(customer_id, name), write SQL that returns every customer and their total order value including customers with no orders.","Use a LEFT JOIN from customers to orders so customers lacking matches remain visible. Assuming amounts are non-null for valid orders:
+```sql
+SELECT c.customer_id, c.name, COALESCE(SUM(o.amount),0) AS total_value
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.customer_id
+GROUP BY c.customer_id, c.name;
+```
+Grouping by the stable customer key prevents customers with the same name from being combined. Check that customer IDs are unique to avoid multiplying amounts."
+"Design a compact SQLite regression fixture for this requirement to calculate the balance after every transaction from a zero opening balance, with unique sequence numbers. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE ledger (seq INTEGER, delta INTEGER);
+SELECT seq,SUM(delta) OVER (ORDER BY seq ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM ledger ORDER BY seq;
+```
+","```sql
+INSERT INTO ledger VALUES (1, 10),(2, -7),(3, 2);
+```
+Expected rows are [(1, 10), (2, 3), (3, 5)]. The supplied query produces [(1, 10), (2, 3), (3, -5)]. A running balance includes every earlier movement. Limiting the frame to two transactions forgets older deposits and withdrawals. This fixture isolates the defect using 3 rows."
+"Debug this Python function. It should return the earliest zero-based position of each distinct string. Explain why it fails on ['c','c'] and supply a replacement.
+```python
+def first_seen(xs):
+    return {x:i for i,x in enumerate(xs)}
+```
+","The function returns {'c': 1} for ['c','c'], but the expected value is {'c': 0}. A dictionary comprehension keeps the last assignment for each repeated key. Reversing the indexed pairs lets the smallest original index win. Mapping order is irrelevant.
+```python
+def first_seen(xs):
+    return {x:i for i,x in reversed(list(enumerate(xs)))}
+```
+"
+"Debug this Python function. It should map each string key to its last value from an ordered list of key-value pairs. Explain why it fails on [('k',1),('k',0)] and supply a replacement.
+```python
+def last_state(xs):
+    return dict(reversed(xs))
+```
+","The function returns {'k': 1} for [('k',1),('k',0)], but the expected value is {'k': 0}. Later assignments to the same key replace the earlier value. Reversing the input therefore makes the oldest state win.
+```python
+def last_state(xs):
+    return dict(xs)
+```
+"
+How would you design an incremental order warehouse load when the source permits updates and physical deletes?,"Prefer CDC or another change feed that captures inserts, updates and deletes with ordering information. Apply changes using stable business keys and source version metadata, including a documented hard-delete, soft-delete or tombstone strategy. If only timestamp extracts are possible, account for the inability to detect physical deletes without reconciliation. Keep durable checkpoints, support replay and verify destination state against source expectations periodically."
+"A warehouse ingestion run takes 8 minutes to extract, 12 to transform, and 5 to publish. Extraction and transformation can overlap by 6 minutes. Can this meet a 15-minute target?","The proposed time is 8 + 12 + 5 − 6 = 19 minutes. Another four minutes must be removed even before allowing for queueing or retries. Profile transformation shuffles and test incremental publication. Measure freshness from source availability to query visibility under peak load, including the scheduler wait. Report the expected shortfall until measured runs pass."
+You are reading partitioned Parquet data from a lake. A report reads all historical files despite filtering for yesterday. What would you inspect?,"Check whether the filter uses the actual partition column and a compatible literal, whether the read path exposes the base partition structure, and whether unnecessary transformations prevent pruning. Inspect the physical plan for partition and pushed filters. Select only required columns and use consistent partition naming. If file layout is poor, plan a controlled rewrite; avoid generating one partition per high-cardinality identifier."
+"Implement top_two(xs) in Python 3.11 to return up to two largest distinct integer amounts in descending order. Leave the input unchanged and show one runnable example for xs = [4,8,8,1].","```python
+def top_two(xs):
+    return sorted(set(xs),reverse=True)[:2]
+
+assert top_two([4,8,8,1]) == [8, 4]
+```
+Deduplicate before applying the limit so ties cannot occupy both positions. Sorting all unique values is appropriate for small lists."
+"This SQLite report should compute the percentage of flagged records by source rounded to two decimals for binary flags. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE logs (source TEXT, flag INTEGER);
+```sql
+SELECT source,ROUND(100*SUM(flag)/COUNT(*),2) FROM logs GROUP BY source ORDER BY source
+```
+","Replace `100*SUM(flag)` with `100.0*SUM(flag)`. SQLite divides integer operands using integer division. A real literal preserves the fractional part before rounding.
+```sql
+SELECT source,ROUND(100.0*SUM(flag)/COUNT(*),2) FROM logs GROUP BY source ORDER BY source
+```
+A regression case using VALUES ('a',1),('a',0),('a',0),('b',0) returns [('a', 33.0), ('b', 0.0)] before the fix and [('a', 33.33), ('b', 0.0)] afterward."
+How can a data contract reduce production failures when several independent applications publish events consumed by the same pipeline?,"Define event schemas, required fields, keys, expected ordering or timestamps, semantic meanings, delivery expectations and ownership. Specify compatible versus breaking changes and a review process for updates. Validate representative event samples in producer and consumer CI, and monitor violations at ingestion. Use versioning or transitional dual-read logic when necessary. A contract should clarify responsibility and recovery, not simply list column names."
+"Compare these two Python expressions for xs = [1,2,3,4,5]. Which one satisfies the requirement to split a list into successive groups of three, retaining any partial final group? Trace both results.
+```python
+A = [xs[i:i+3] for i in range(0,len(xs),3)]
+B = [xs[i:i+3] for i in range(0,len(xs)-2,3)]
+```
+","A gives [[1, 2, 3], [4, 5]] and B gives [[1, 2, 3]]. Choose A. Each valid starting index should produce a page. Slicing automatically stops at the end, so shortening the range incorrectly drops the remainder."
+You are building an instruction-tuned assistant that answers data engineering questions. What fields should its supervised training examples contain?,"Each example should pair a realistic user instruction with a technically correct expected response. Include contextual information when it materially changes the answer, such as a schema, error message, metric or architecture. Keep role boundaries and output formatting consistent with the training platform. Favor code, troubleshooting and applied decision-making over repetitive definitions. Use diverse scenarios and create a separate evaluation set to test whether the model generalizes."
+"Explain how to split an AI assistant dataset into training, validation and test examples without accidentally leaking answers across them.","Group near-duplicate questions, paraphrases and variants of the same underlying scenario before splitting so related examples remain together. Use training examples for learning, validation examples for selecting configurations and the untouched test set for final evaluation. Where topics are diverse, maintain reasonable coverage across splits. Avoid tuning prompts or hyperparameters on the final test set. Document the split seed, dataset version and evaluation criteria for reproducibility."
+Your Snowflake workload scans far more data than expected for a filtered report. What should you investigate before changing clustering configuration?,"Review the query profile for partitions scanned, filter selectivity, join cardinality and spills. Check whether timestamp conversions or incompatible types inhibit effective pruning. Examine the table's natural organization and common predicates, not just one report. Consider pre-aggregation or clustering only when workload evidence supports the cost. Compare actual scan volume, execution time and maintenance overhead before adopting a permanent change."
+Explain how two DAG runs scheduled for different dates can conflict even when their task definitions are correct. Suggest prevention techniques.,"Conflicts arise when concurrent runs write shared paths, update a single watermark or modify overlapping target rows. Use logical-interval-specific staging paths, stable batch keys and transactional or partition-targeted writes. Apply suitable max-active-run controls when shared resources cannot support concurrency. Prevent old runs from overwriting newer records using version matching. Test overlapping runs and recovery scenarios, not only sequential happy-path execution."
+"Write one SQLite query to compute daily change against the previous observed row, leaving the first change unknown, with one row per day. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE traffic (day INTEGER, hits INTEGER);
+INSERT INTO traffic VALUES (1,30),(2,24),(3,32);
+```
+","```sql
+SELECT day,hits-LAG(hits) OVER (ORDER BY day) FROM traffic ORDER BY day
+```
+Expected rows are [(1, None), (2, -6), (3, 8)]. LAG looks backward in ascending time. LEAD compares against a future observation and moves the missing comparison to the final day."
+"Implement errors(xs) in Python 3.11 to return HTTP error codes from 400 through 599 in their original order. Leave the input unchanged and show one runnable example for xs = [200,399,400,503,600].","```python
+def errors(xs):
+    return [x for x in xs if 400<=x<600]
+
+assert errors([200,399,400,503,600]) == [400, 503]
+```
+The defined range excludes numbers beyond 599. Keeping an upper bound prevents invalid application-specific values being counted as server errors."
+"Debug this Python function. It should count occurrences of every case-sensitive string without dropping repeats. Explain why it fails on ['a','a'] and supply a replacement.
+```python
+from collections import Counter
+def counts(xs):
+    return dict(Counter(set(xs)))
+```
+","The function returns {'a': 1} for ['a','a'], but the expected value is {'a': 2}. Sets discard multiplicity before counting begins. Feed the original sequence to Counter so every occurrence contributes one unit.
+```python
+from collections import Counter
+def counts(xs):
+    return dict(Counter(xs))
+```
+"
+"How would you separate raw, curated and consumption-ready datasets on S3 while supporting audit and reprocessing needs?","Keep raw inputs immutable for the approved retention period, organized by source and ingestion date or batch. Store validated and standardized data separately from analytics-ready tables. Use catalog metadata, documented schemas and dataset versions to connect each layer. Restrict access so consumers do not automatically gain access to sensitive raw records. Retain source lineage and use deterministic processing to rebuild affected curated partitions from the appropriate raw versions."
+"Debug this Python function. It should accept only positive built-in integers as IDs, excluding booleans, strings and floats. Explain why it fails on [True] and supply a replacement.
+```python
+def valid_keys(xs):
+    return [x for x in xs if isinstance(x,int) and x>0]
+```
+","The function returns [True] for [True], but the expected value is []. Python booleans are a subclass of int. The exact type check matches this strict schema and avoids treating True as an identifier.
+```python
+def valid_keys(xs):
+    return [x for x in xs if type(x) is int and x>0]
+```
+"
+"A workflow has independent ingestion tasks for three sources, followed by one warehouse load. What should happen if one source fails while the other two finish?","Define whether all three sources are mandatory or whether partial publication is an explicit business requirement. By default, prevent the combined load from running until required inputs succeed and pass validation. Keep successful source outputs durable so they do not need to be fetched again. Retry or investigate the failing source, then resume safely. If partial publication is allowed, label incomplete data and monitor missing-source coverage instead of treating it as complete."
+"Debug this Python function. It should remove exactly one literal .csv suffix from each filename if present using Python 3.9 or newer. Explain why it fails on ['metrics'] and supply a replacement.
+```python
+def suffixes(xs):
+    return [x.rstrip('.csv') for x in xs]
+```
+","The function returns ['metri'] for ['metrics'], but the expected value is ['metrics']. rstrip treats its argument as a set of removable characters. It can truncate a valid base name even when no file extension exists.
+```python
+def suffixes(xs):
+    return [x.removesuffix('.csv') for x in xs]
+```
+"
+"This SQLite report should calculate the average observed reading per device, preserving measured zeros. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE samples (device TEXT, reading INTEGER);
+```sql
+SELECT device,AVG(COALESCE(reading,0)) FROM samples GROUP BY device ORDER BY device
+```
+","Replace `AVG(COALESCE(reading,0))` with `AVG(reading)`. AVG excludes NULL observations. Filling them first adds invented measurements and increases the denominator. An entirely missing group should remain unknown.
+```sql
+SELECT device,AVG(reading) FROM samples GROUP BY device ORDER BY device
+```
+A regression case using VALUES ('a',10),('a',NULL),('b',0),('b',4) returns [('a', 5.0), ('b', 2.0)] before the fix and [('a', 10.0), ('b', 2.0)] afterward."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE orders (id INTEGER, refund INTEGER);
+INSERT INTO orders VALUES (1,NULL),(2,0),(3,5);
+SELECT id FROM orders WHERE refund IS NULL ORDER BY id;
+INSERT INTO orders VALUES (4,NULL);
+```
+","Before the insert the rows are [(1,)]. After adding (4,NULL) the result is [(1,), (4,)]. Equality with NULL evaluates to unknown. IS NULL explicitly tests missingness and leaves recorded zero amounts untouched. Compare the complete ordered result so a change in row membership or ordering is visible."
+A team wants to automatically replace every missing numeric field with zero during ingestion. Explain when that would produce incorrect analytics.,"Zero represents a measured absence or quantity, whereas NULL often means unknown, not applicable or not provided. Replacing missing income, price or transaction amounts with zero can distort averages and totals or disguise source issues. Define field-specific policies with business owners, including whether missing values should remain NULL, be imputed or be rejected. Publish quality metrics and preserve original values when the correction must be auditable."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE traffic (day INTEGER, hits INTEGER);
+INSERT INTO traffic VALUES (1,30),(2,24),(3,32);
+SELECT day,hits-LAG(hits) OVER (ORDER BY day) FROM traffic ORDER BY day;
+INSERT INTO traffic VALUES (5,33);
+```
+","Before the insert the rows are [(1, None), (2, -6), (3, 8)]. After adding (5,33) the result is [(1, None), (2, -6), (3, 8), (5, 1)]. LAG looks backward in ascending time. LEAD compares against a future observation and moves the missing comparison to the final day. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Write one SQLite query to count outgoing links per parent after removing self-links, excluding parents without remaining links. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE links (parent INTEGER, child INTEGER);
+INSERT INTO links VALUES (1,2),(1,3),(2,3),(3,3);
+```
+","```sql
+SELECT parent,COUNT(*) FROM links WHERE parent<>child GROUP BY parent ORDER BY parent
+```
+Expected rows are [(1, 2), (2, 1)]. A self-link has equal endpoints. Testing whether the parent exists does not detect that relationship. Filtering before grouping also removes empty groups."
+A product description has a spelling correction that should apply to historical reports as well as current reports. Should you use Type 1 or Type 2 dimension handling?,"Type 1 is appropriate if the business treats the change as a correction rather than a historical state that must be preserved. Update the relevant description according to the dimension policy and retain audit evidence if required. Type 2 is appropriate only for attributes whose historical values affect reporting. Document attribute-level rules, because the same dimension can contain both historically tracked and overwrite-in-place fields."
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE logs (source TEXT, flag INTEGER);
+INSERT INTO logs VALUES ('a',1),('a',0),('a',0),('b',0);
+SELECT source,ROUND(100.0*SUM(flag)/COUNT(*),2) FROM logs GROUP BY source ORDER BY source;
+INSERT INTO logs VALUES ('b',1);
+```
+","Before the insert the rows are [('a', 33.33), ('b', 0.0)]. After adding ('b',1) the result is [('a', 33.33), ('b', 50.0)]. SQLite divides integer operands using integer division. A real literal preserves the fractional part before rounding. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Implement valid_keys(xs) in Python 3.11 to accept only positive built-in integers as IDs, excluding booleans, strings and floats. Leave the input unchanged and show one runnable example for xs = [True,1,0,-3,2.0,'5',7].","```python
+def valid_keys(xs):
+    return [x for x in xs if type(x) is int and x>0]
+
+assert valid_keys([True,1,0,-3,2.0,'5',7]) == [1, 7]
+```
+Python booleans are a subclass of int. The exact type check matches this strict schema and avoids treating True as an identifier."
+"Write three Python assertions for pairs(xs), which must flatten one level of nested lists while keeping order and duplicate values. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert pairs([]) == []
+assert pairs([[1,2]]) == [1, 2]
+assert pairs([[1,2],[],[1,4]]) == [1, 2, 1, 4]
+```
+Each group can contribute multiple entries. Slicing to one element silently loses subsequent records while empty groups should contribute nothing. The edge case distinguishes the expected output [1, 2] from the buggy result [1]."
+"Write one SQLite query to count different visitors on each day. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE visits (visitor TEXT, day INTEGER);
+INSERT INTO visits VALUES ('a',1),('a',1),('b',1),('a',2);
+```
+","```sql
+SELECT day, COUNT(DISTINCT visitor) FROM visits GROUP BY day ORDER BY day
+```
+Expected rows are [(1, 2), (2, 1)]. The log records visits at event grain. Repeated activity by one visitor increases event volume without increasing daily reach."
+"Write one SQLite query to calculate the balance after every transaction from a zero opening balance, with unique sequence numbers. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE ledger (seq INTEGER, delta INTEGER);
+INSERT INTO ledger VALUES (1,10),(2,-7),(3,2);
+```
+","```sql
+SELECT seq,SUM(delta) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) FROM ledger ORDER BY seq
+```
+Expected rows are [(1, 10), (2, 3), (3, 5)]. A running balance includes every earlier movement. Limiting the frame to two transactions forgets older deposits and withdrawals."
+Explain when retrieval-augmented generation is useful compared with fine-tuning a technical assistant on data engineering documentation.,"Retrieval can provide current or organization-specific information at inference time without encoding every fact into the model's parameters. Fine-tuning can improve consistent response style, task format and domain behavior with suitable examples. A combined system can learn how to answer while retrieving relevant references for changing APIs or internal policies. Evaluate retrieval quality, groundedness and access controls separately, and choose the simplest approach that meets accuracy and maintenance needs."
+"Compare these two Python expressions for xs = ['sales.csv','metrics','c.csv','x.txt']. Which one satisfies the requirement to remove exactly one literal .csv suffix from each filename if present using Python 3.9 or newer? Trace both results.
+```python
+A = [x.removesuffix('.csv') for x in xs]
+B = [x.rstrip('.csv') for x in xs]
+```
+","A gives ['sales', 'metrics', 'c', 'x.txt'] and B gives ['sale', 'metri', '', 'x.txt']. Choose A. rstrip treats its argument as a set of removable characters. It can truncate a valid base name even when no file extension exists."
+"Our Azure Data Factory copy partitions integer IDs into ranges 1–1000 and 1000–2000, both inclusive. ID 1000 appears twice. How should I fix the extraction and check the repair?","Use non-overlapping intervals such as id >= 1 AND id < 1001 followed by id >= 1001 AND id < 2001. Generate each lower bound from the prior exclusive upper bound. Reconcile IDs 999, 1000, 1001 and 2000 against a consistent source snapshot. Repair the affected batch with a key-aware merge after checking whether duplicate rows represent distinct revisions."
+"This SQLite report should return IDs of batches whose actual count is missing or differs from the non-null expectation. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE batches (id INTEGER, expected INTEGER, actual INTEGER);
+```sql
+SELECT id FROM batches WHERE actual<>expected ORDER BY id
+```
+","Replace `actual<>expected` with `actual IS NULL OR actual<>expected`. A missing observed count needs explicit handling because an inequality against NULL is unknown. Reconciliation should flag incomplete measurements as well as numeric discrepancies.
+```sql
+SELECT id FROM batches WHERE actual IS NULL OR actual<>expected ORDER BY id
+```
+A regression case using VALUES (1,10,10),(2,8,7),(3,9,NULL) returns [(2,)] before the fix and [(2,), (3,)] afterward."
+Write PySpark code to remove repeated order IDs while keeping the row with the latest update timestamp and highest revision number.,"Use a window with an explicit deterministic ordering.
+```python
+from pyspark.sql import functions as F, Window
+w = Window.partitionBy(""order_id"").orderBy(
+    F.col(""updated_at"").desc_nulls_last(),
+    F.col(""revision"").desc_nulls_last())
+latest = (orders.filter(F.col(""order_id"").isNotNull())
+          .withColumn(""rn"", F.row_number().over(w))
+          .filter(F.col(""rn"") == 1).drop(""rn""))
+```
+If timestamp and revision can both tie across differing records, add a stable source event identifier or define a rejection rule."
+What should a project report disclose when an instruction dataset was created synthetically and evaluated by an automated platform?,"Describe how examples were authored, the covered domains, dataset size, formatting, validation procedures and known limitations. Distinguish the platform's dataset-quality score from actual model performance on unseen questions. State the model and training configuration only if known, provide held-out evaluation results when measured and include representative failure analysis. Avoid claiming human-labeled data, production validation or improved accuracy without evidence. Explain future steps such as expert review and broader evaluation."
+An Airflow task inserts rows into the warehouse and then crashes before marking itself successful. What prevents retrying it from creating duplicates?,"Treat the destination write as the unit of correctness, independent of the scheduler status. Use a deterministic batch identifier, stable record keys and an atomic merge or partition replacement. Persist the committed batch state with the data where feasible. On retry, either detect the prior committed batch or repeat an idempotent merge. Avoid relying solely on a successful Airflow status to infer that the database transaction happened."
+An engineering team uses email addresses as customer primary keys because they are unique today. What risks should the team evaluate?,"Emails can change, be reused, be absent or have normalization complications, so apparent current uniqueness does not make them stable identifiers. Prefer an immutable source customer ID or generated surrogate where appropriate. Enforce uniqueness on business identifiers that are genuinely required and document matching rules. Treat email as potentially sensitive data and avoid exposing it unnecessarily in fact tables or operational logs. Plan historical identity changes explicitly."
+Propose a simple set of release gates for a daily pipeline that publishes financial aggregates consumed by executives.,"Require expected source completeness, compatible schemas, valid business keys, accepted and rejected row reconciliation and agreed monetary totals within documented tolerances. Check the reporting period, time zone and currency logic. Compare unusual changes to historical ranges but do not assume every anomaly is incorrect. Publish only after mandatory checks pass, record run and dataset versions and keep a clearly labeled previous snapshot available if publication fails."
+A business analyst notices that yesterday's sales total decreased after an incremental rerun. What reconciliation steps should you take?,"Compare run metadata, source versions, record counts and key-level additions, updates and deletions between the two outputs. Check whether refunds, late-arriving corrections, changed exchange rates or accidental deduplication explain the difference. Recompute affected aggregates from a controlled source snapshot and verify the expected metric definition. Communicate whether the change is legitimate or an incident. Preserve prior snapshots where audit requirements demand reproducibility."
+"This SQLite report should count outgoing links per parent after removing self-links, excluding parents without remaining links. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE links (parent INTEGER, child INTEGER);
+```sql
+SELECT parent,COUNT(*) FROM links WHERE parent IS NOT NULL GROUP BY parent ORDER BY parent
+```
+","Replace `WHERE parent IS NOT NULL` with `WHERE parent<>child`. A self-link has equal endpoints. Testing whether the parent exists does not detect that relationship. Filtering before grouping also removes empty groups.
+```sql
+SELECT parent,COUNT(*) FROM links WHERE parent<>child GROUP BY parent ORDER BY parent
+```
+A regression case using VALUES (1,2),(1,3),(2,3),(3,3) returns [(1, 2), (2, 1), (3, 1)] before the fix and [(1, 2), (2, 1)] afterward."
+How would you investigate a sudden increase from 1% to 12% missing product IDs in an hourly ingestion dataset?,"Determine whether the change affects one source, schema version, time window or product category. Compare raw events with transformed rows to locate when IDs become missing, and inspect recent deployments or upstream changes. Validate whether missingness is legitimate or a failure. Quantify downstream reporting impact, quarantine or hold affected data according to the contract and communicate recovery steps. Add a targeted regression test once the cause is confirmed."
+"Compare these two Python expressions for xs = [{'id':0},{},{'id':None},{'id':3}]. Which one satisfies the requirement to return zero-based row indexes where field id is absent or None, allowing zero? Trace both results.
+```python
+A = [i for i,r in enumerate(xs) if not r.get('id')]
+B = [i for i,r in enumerate(xs) if r.get('id') is None]
+```
+","A gives [0, 1, 2] and B gives [1, 2]. Choose B. The default from get is None for a missing key. An equality to the absence condition must preserve the valid identifier zero."
+"What is the difference between WHERE, GROUP BY, HAVING and a window function when reporting customer revenue? Use one practical example.","WHERE restricts eligible transaction rows before aggregation, for example completed orders. GROUP BY customer_id produces one total per customer. HAVING SUM(amount) > 1000 keeps only groups meeting a revenue threshold. Window functions, such as SUM(amount) OVER (PARTITION BY customer_id), compute a group-related measure while retaining individual order rows. The correct choice depends on whether the output grain must be a customer, an order, or a further aggregated result."
+Describe a deployment strategy for replacing an existing transformation logic that changes how monthly revenue is calculated.,"Agree on the new definition and expected historical impact with metric owners. Build the revised logic in an isolated environment, run old and new calculations side by side on representative periods and explain differences. Validate key scenarios and coordinate dashboard changes. Publish a versioned dataset or use a controlled cutover with rollback capability. Inform consumers about the effective date and whether historical figures will be restated."
+An analyst reports that timestamps from several international sources are shifted by hours after a Python transformation. What is your debugging approach?,"Inspect raw values, their declared time zones and the parser's assumptions. Preserve timezone-aware datetimes when offsets exist. For naive values, assign the documented source zone before converting to UTC; do not guess the zone. Handle ambiguous or nonexistent daylight-saving times explicitly. Keep the source timestamp when useful for auditing and test examples around midnight and daylight-saving transitions. Convert to the reporting timezone only where the business requires it."
+Your daily aggregates need a 7-day moving average including the current day. The sales table skips dates without orders. How should SQL handle missing dates?,"Create or use a calendar with one row per date, join daily aggregated sales to it and use zero for days that genuinely had no sales. Then calculate `AVG(revenue) OVER (ORDER BY sales_date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)`. Distinguish missing source data from zero sales; only fill verified zero-activity days. If only full 7-day windows are valid, filter or flag dates with fewer than seven days of history."
+"A customer changes their city, but finance reports must retain the city associated with previous sales. Which dimension strategy should be used?","Use a Type 2 slowly changing dimension for attributes whose history matters. Store a surrogate key, natural customer ID, effective start and end timestamps, and current indicator for each version. When the city changes, close the prior version and create a new one. Associate each sale with the appropriate version based on the agreed business timestamp. Enforce one current version per natural key and test boundary times and late events."
+"A vendor sends a 12 GB CSV each morning, but your ingestion worker has only 4 GB RAM. Show a memory-conscious Python approach.","Use a streaming or chunked reader rather than loading the entire file. With pandas: `for chunk in pd.read_csv(path, chunksize=100_000, usecols=[""order_id"",""amount""]): process_and_write(chunk)`. Start with a measured chunk size, monitor peak memory and throughput, and adjust for row width. Append or stage the transformed output incrementally. Validate the final row count and publish it only after all chunks succeed."
+A dependency upgrade breaks your ETL pipeline in production even though it worked on a laptop yesterday. How can the team prevent a repeat?,"Pin tested dependency versions using a reproducible environment or lockfile. Build the same artifact for testing and production, rather than installing unconstrained packages at deployment time. Run unit and integration tests with representative data in CI and review dependency changes like application code. Record the runtime and package versions in build metadata. Keep a rollback image or prior environment so a failing release can be reversed quickly."
+Write PySpark expressions that calculate the count of all rows and the count of rows missing a required customer_id for a data quality report.,"Aggregate both measures in a single distributed operation.
+```python
+from pyspark.sql import functions as F
+metrics = df.agg(
+    F.count(F.lit(1)).alias(""total_rows""),
+    F.count(F.when(F.col(""customer_id"").isNull(), 1)).alias(""missing_ids""))
+```
+This returns one summary row; COUNT of the conditional expression includes only non-null markers. Add an explicit blank-string check if the identifier is stored as text. Define what should occur for empty inputs before computing a missing rate."
+"Write one SQLite query to total all purchases per customer, including equally priced purchases. Show the ordered result as a list of tuples for this fixture and explain the important detail.
+```sql
+CREATE TABLE orders (customer TEXT, amount INTEGER);
+INSERT INTO orders VALUES ('A',10),('A',10),('B',5);
+```
+","```sql
+SELECT customer, SUM(amount) FROM orders GROUP BY customer ORDER BY customer
+```
+Expected rows are [('A', 20), ('B', 5)]. DISTINCT on the amount discards legitimate purchases with equal prices. A transaction key, not the price, identifies a purchase."
+"Design a compact SQLite regression fixture for this requirement to return event IDs in the second hour after midnight, where minute zero is midnight. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE events (id INTEGER, minute INTEGER);
+SELECT id FROM events WHERE minute>=60 AND minute<=120 ORDER BY id;
+```
+","```sql
+INSERT INTO events VALUES (4, 120);
+```
+Expected rows are []. The supplied query produces [(4,)]. Adjacent hourly windows must share a boundary without sharing an event. Minute 120 belongs to the third hour. This fixture isolates the defect using 1 row."
+"Write three Python assertions for known(xs), which must remove only None values from a list of integers or None. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert known([]) == []
+assert known([0]) == [0]
+assert known([0,None,-2,4]) == [0, -2, 4]
+```
+Zero is a valid measurement even though its truth value is false. An explicit identity check removes only missing observations. The edge case distinguishes the expected output [0] from the buggy result []."
+Your orders table has duplicate order IDs following an ingestion retry. Write a query that identifies the affected order IDs and duplicate counts.,"Group rows by order_id, then filter aggregated groups using HAVING.
+```sql
+SELECT order_id, COUNT(*) AS row_count
+FROM orders
+WHERE order_id IS NOT NULL
+GROUP BY order_id
+HAVING COUNT(*) > 1;
+```
+Investigate NULL keys separately because they violate the expected identifier contract. Before deleting anything, determine whether rows are exact duplicates or legitimate revisions. Choose a deterministic survivor using event version and a stable tie-breaker if required."
+"Compare these two Python expressions for xs = [{'id':1,'paid':False},{'id':2},{'id':3,'paid':None}]. Which one satisfies the requirement to list order IDs from dictionaries where paid is explicitly False, excluding missing and None statuses? Trace both results.
+```python
+A = [r['id'] for r in xs if not r.get('paid')]
+B = [r['id'] for r in xs if r.get('paid') is False]
+```
+","A gives [1, 2, 3] and B gives [1]. Choose B. An unknown payment state must remain distinguishable from an explicit negative. The identity test accepts only the boolean False."
+Design an asynchronous report API for reports that can take several minutes to generate. What endpoints and components would you use?,"Accept a report request through a POST endpoint, validate parameters and authorization, create a durable job record, enqueue work and return a job ID with HTTP 202 Accepted. Workers generate the report and update job status, and a GET endpoint exposes progress or a permitted download reference. Use stable job IDs, idempotent submission and retry-aware storage. Enforce authorization for status and download operations and define retention for generated reports."
+"What are lazy evaluation and actions in Spark, and why might an error appear only when a DataFrame is written?","Transformations such as select, filter and join build a logical plan rather than immediately materializing all records. Actions such as count, collect and write trigger execution. As a result, invalid casts, unavailable input or runtime resource failures may first become visible during an action. Use explain to inspect the plan, run targeted validation actions and perform integration tests on representative data before production writes. Some analysis errors can be detected earlier."
+"Two concurrent pipeline runs try to update the same customer warehouse row, and one carries an older source revision. How should writes be guarded?",Use source-controlled version or ordering metadata and update the target only when the incoming change is newer. Ensure each batch is deduplicated by key and that conflicts at identical versions have a documented rule. Use transactional controls supported by the destination to avoid race conditions. Test the result under out-of-order and concurrent execution. Never infer freshness solely from pipeline execution time because late deliveries can contain older data.
+"Predict the SQLite output before and after the final INSERT. Run the same SELECT again after inserting. Explain the result using the query semantics. The output may stay unchanged.
+```sql
+CREATE TABLE links (parent INTEGER, child INTEGER);
+INSERT INTO links VALUES (1,2),(1,3),(2,3),(3,3);
+SELECT parent,COUNT(*) FROM links WHERE parent<>child GROUP BY parent ORDER BY parent;
+INSERT INTO links VALUES (1,1);
+```
+","Before the insert the rows are [(1, 2), (2, 1)]. After adding (1,1) the result is [(1, 2), (2, 1)]. A self-link has equal endpoints. Testing whether the parent exists does not detect that relationship. Filtering before grouping also removes empty groups. Compare the complete ordered result so a change in row membership or ordering is visible."
+"Implement first_seen(xs) in Python 3.11 to return the earliest zero-based position of each distinct string. Leave the input unchanged and show one runnable example for xs = ['z','b','z'].","```python
+def first_seen(xs):
+    return {x:i for i,x in reversed(list(enumerate(xs)))}
+
+assert first_seen(['z','b','z']) == {'z': 0, 'b': 1}
+```
+A dictionary comprehension keeps the last assignment for each repeated key. Reversing the indexed pairs lets the smallest original index win. Mapping order is irrelevant."
+"Implement required(xs) in Python 3.11 to return zero-based row indexes where field id is absent or None, allowing zero. Leave the input unchanged and show one runnable example for xs = [{'id':0},{},{'id':None},{'id':3}].","```python
+def required(xs):
+    return [i for i,r in enumerate(xs) if r.get('id') is None]
+
+assert required([{'id':0},{},{'id':None},{'id':3}]) == [1, 2]
+```
+The default from get is None for a missing key. An equality to the absence condition must preserve the valid identifier zero."
+"This SQLite report should list SKUs whose labels are NULL, empty or contain only ordinary spaces. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE catalog (sku TEXT, label TEXT);
+```sql
+SELECT sku FROM catalog WHERE COALESCE(label,'')='' ORDER BY sku
+```
+","Replace `COALESCE(label,'')` with `TRIM(COALESCE(label,''))`. Replacing NULL catches missing values but leaves whitespace intact. SQLite TRIM without an extra argument strips ordinary spaces at both ends.
+```sql
+SELECT sku FROM catalog WHERE TRIM(COALESCE(label,''))='' ORDER BY sku
+```
+A regression case using VALUES ('a','  '),('b',NULL),('c','lamp') returns [('b',)] before the fix and [('a',), ('b',)] afterward."
+"Write three Python assertions for first_seen(xs), which must return the earliest zero-based position of each distinct string. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert first_seen([]) == {}
+assert first_seen(['c','c']) == {'c': 0}
+assert first_seen(['z','b','z']) == {'z': 0, 'b': 1}
+```
+A dictionary comprehension keeps the last assignment for each repeated key. Reversing the indexed pairs lets the smallest original index win. Mapping order is irrelevant. The edge case distinguishes the expected output {'c': 0} from the buggy result {'c': 1}."
+"This SQLite report should calculate the balance after every transaction from a zero opening balance, with unique sequence numbers. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE ledger (seq INTEGER, delta INTEGER);
+```sql
+SELECT seq,SUM(delta) OVER (ORDER BY seq ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM ledger ORDER BY seq
+```
+","Replace `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW` with `ROWS UNBOUNDED PRECEDING`. A running balance includes every earlier movement. Limiting the frame to two transactions forgets older deposits and withdrawals.
+```sql
+SELECT seq,SUM(delta) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) FROM ledger ORDER BY seq
+```
+A regression case using VALUES (1,10),(2,-7),(3,2) returns [(1, 10), (2, 3), (3, -5)] before the fix and [(1, 10), (2, 3), (3, 5)] afterward."
+"This SQLite report should select the two highest priority ticket IDs, favoring smaller IDs on ties. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE tickets (id INTEGER, priority INTEGER);
+```sql
+SELECT id FROM tickets ORDER BY priority DESC,id DESC LIMIT 2
+```
+","Replace `id DESC` with `id ASC`. An explicit secondary order makes tied selections reproducible. A reversed tie-breaker also changes which tickets survive a cutoff inside a tie.
+```sql
+SELECT id FROM tickets ORDER BY priority DESC,id ASC LIMIT 2
+```
+A regression case using VALUES (1,2),(2,5),(3,5),(4,1) returns [(3,), (2,)] before the fix and [(2,), (3,)] afterward."
+A fine-tuned technical assistant has decreasing training loss but worse results on unseen troubleshooting prompts. What does this suggest and what should you change?,"It suggests possible overfitting or mismatch between the training and evaluation tasks. Inspect training and validation curves, question coverage and repeated examples. Consider reducing training duration or tuning intensity, improving genuine scenario diversity and selecting checkpoints using validation results. Investigate whether expected answers are consistent and test prompts are representative. Do not use the final holdout repeatedly to choose settings, or it ceases to be independent."
+"Design a compact SQLite regression fixture for this requirement to compute the percentage of flagged records by source rounded to two decimals for binary flags. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE logs (source TEXT, flag INTEGER);
+SELECT source,ROUND(100*SUM(flag)/COUNT(*),2) FROM logs GROUP BY source ORDER BY source;
+```
+","```sql
+INSERT INTO logs VALUES ('a', 1),('a', 0),('a', 0);
+```
+Expected rows are [('a', 33.33)]. The supplied query produces [('a', 33.0)]. SQLite divides integer operands using integer division. A real literal preserves the fractional part before rounding. This fixture isolates the defect using 3 rows."
+A daily data pipeline uses one global watermark for multiple independent upstream sources. Explain why this is risky.,Sources can advance at different rates or fail independently. A shared watermark may skip delayed records from one source when another source advances farther. Track progress separately for each source or partition using stable source ordering semantics. Advance each checkpoint only after its corresponding target writes succeed. Coordinate publication based on required source coverage and monitor freshness individually. Support controlled replays without rolling unrelated source checkpoints backward.
+A valid-looking order dataset contains order IDs linked to customers that are missing from the customer dimension. How would you handle this?,"Measure unmatched keys using an anti-join and investigate whether the dimension is delayed, identifiers are malformed or the relationship definition changed. Apply a business-approved policy: hold or quarantine affected records, or use a documented unknown dimension member and reconcile later. Monitor orphan rates and preserve affected identifiers for replay. Do not silently discard rows because doing so can distort revenue and customer counts."
+"A PySpark DataFrame is used by three expensive downstream reports. When should you cache it, and how would you validate the decision?","Cache or persist it when recomputation is expensive, reuse is likely and the storage level fits available memory or disk. Trigger the intended computation through a real action, then inspect runtime, cache hit behavior and executor memory pressure across the downstream reports. Release it with unpersist() after the final consumer. Avoid caching every intermediate DataFrame because unnecessary cache use can increase eviction, spills and memory contention."
+"Design a compact SQLite regression fixture for this requirement to find duplicate normalized ASCII addresses using lowercase and trimming surrounding spaces, with counts. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE emails (address TEXT);
+SELECT LOWER(TRIM(address)) AS k,COUNT(*) FROM emails GROUP BY address HAVING COUNT(*)>1 ORDER BY k;
+```
+","```sql
+INSERT INTO emails VALUES (' A@x '),('a@x');
+```
+Expected rows are [('a@x', 2)]. The supplied query produces []. Normalize before grouping so spelling variants contribute to the same count. Changing only the displayed value leaves raw groups separate. This fixture isolates the defect using 2 rows."
+"A pipeline is processing batches faster after an optimization, but two percent of rows are disappearing. How should this release be evaluated?","Reject the performance claim as a successful release until correctness is restored. Reconcile input, accepted, rejected and deduplicated rows and locate the transformation stage where the missing records occur. Verify whether the difference reflects an approved business filter or a defect. Roll back or quarantine output if it could mislead consumers. Benchmark the corrected implementation again with representative data and publish both performance and validation results."
+"Debug this Python function. It should return zero-based row indexes where field id is absent or None, allowing zero. Explain why it fails on [{'id':0}] and supply a replacement.
+```python
+def required(xs):
+    return [i for i,r in enumerate(xs) if not r.get('id')]
+```
+","The function returns [0] for [{'id':0}], but the expected value is []. The default from get is None for a missing key. An equality to the absence condition must preserve the valid identifier zero.
+```python
+def required(xs):
+    return [i for i,r in enumerate(xs) if r.get('id') is None]
+```
+"
+"Write three Python assertions for pages(xs), which must split a list into successive groups of three, retaining any partial final group. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert pages([]) == []
+assert pages([1]) == [[1]]
+assert pages([1,2,3,4,5]) == [[1, 2, 3], [4, 5]]
+```
+Each valid starting index should produce a page. Slicing automatically stops at the end, so shortening the range incorrectly drops the remainder. The edge case distinguishes the expected output [[1]] from the buggy result []."
+"Design a compact SQLite regression fixture for this requirement to identify SKUs with a zero or negative net quantity after all adjustments. Start with an empty table. Show expected and actual results that prove the query is wrong.
+```sql
+CREATE TABLE stock (sku TEXT, qty INTEGER);
+SELECT sku FROM stock GROUP BY sku HAVING SUM(qty)<0 ORDER BY sku;
+```
+","```sql
+INSERT INTO stock VALUES ('x', 3),('x', -3);
+```
+Expected rows are [('x',)]. The supplied query produces []. An exact sellout has a balance of zero. A strict inequality detects overselling but misses those sellouts. This fixture isolates the defect using 2 rows."
+"Write three Python assertions for gaps(xs), which must return missing integers between the smallest and largest observed sequence numbers, sorted, or an empty list for no observations. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert gaps([]) == []
+assert gaps([7,9]) == [8]
+assert gaps([5,2,2,7]) == [3, 4, 6]
+```
+Bounds come from actual sequence values. The row count includes duplicates and gives no information about the starting identifier. Materializing the range suits bounded spans. The edge case distinguishes the expected output [8] from the buggy result [0, 1]."
+An external API returns successful HTTP status but some records are missing required attributes. How should the ingestion pipeline handle this?,"Treat transport success separately from data validity. Validate response schema and record-level required fields after receiving the response, and classify invalid records with clear error reasons. Quarantine them or fail the batch according to the contract and reconcile accepted and rejected counts. Monitor invalid-record rates by source version. Advance extraction progress only after records are durably handled, including approved quarantine, to make recovery auditable."
+"Debug this Python function. It should clamp each negative inventory quantity to zero while retaining every input position. Explain why it fails on [-1] and supply a replacement.
+```python
+def nonnegative(xs):
+    return [x for x in xs if x>=0]
+```
+","The function returns [] for [-1], but the expected value is [0]. Filtering removes records and shifts later positions. A per-element maximum implements a lower bound while preserving alignment with the SKU list.
+```python
+def nonnegative(xs):
+    return [max(0,x) for x in xs]
+```
+"
+"This SQLite report should total all purchases per customer, including equally priced purchases. Identify the faulty expression and give a corrected query. The table is defined by CREATE TABLE orders (customer TEXT, amount INTEGER);
+```sql
+SELECT customer, SUM(DISTINCT amount) FROM orders GROUP BY customer ORDER BY customer
+```
+","Replace `SUM(DISTINCT amount)` with `SUM(amount)`. DISTINCT on the amount discards legitimate purchases with equal prices. A transaction key, not the price, identifies a purchase.
+```sql
+SELECT customer, SUM(amount) FROM orders GROUP BY customer ORDER BY customer
+```
+A regression case using VALUES ('A',10),('A',10),('B',5) returns [('A', 10), ('B', 5)] before the fix and [('A', 20), ('B', 5)] afterward."
+"Debug this Python function. It should remove only None values from a list of integers or None. Explain why it fails on [0] and supply a replacement.
+```python
+def known(xs):
+    return [x for x in xs if x]
+```
+","The function returns [] for [0], but the expected value is [0]. Zero is a valid measurement even though its truth value is false. An explicit identity check removes only missing observations.
+```python
+def known(xs):
+    return [x for x in xs if x is not None]
+```
+"
+"A binary classifier identifies 80 of 100 actual failed pipeline runs, and incorrectly flags 20 successful runs as failures. Calculate its precision, recall and F1.","There are 80 true positives, 20 false negatives and 20 false positives. Precision = 80 / (80 + 20) = 0.80. Recall = 80 / (80 + 20) = 0.80. F1 = 2 × 0.80 × 0.80 / (0.80 + 0.80) = 0.80. These metrics do not determine overall accuracy without the true-negative count. Choose acceptable tradeoffs based on the cost of missed and unnecessary alerts."
+"Debug this Python function. It should flatten one level of nested lists while keeping order and duplicate values. Explain why it fails on [[1,2]] and supply a replacement.
+```python
+def pairs(xs):
+    return [v for group in xs for v in group[:1]]
+```
+","The function returns [1] for [[1,2]], but the expected value is [1, 2]. Each group can contribute multiple entries. Slicing to one element silently loses subsequent records while empty groups should contribute nothing.
+```python
+def pairs(xs):
+    return [v for group in xs for v in group]
+```
+"
+"Write three Python assertions for deltas(xs), which must compute successive changes in readings as current minus previous. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert deltas([]) == []
+assert deltas([2,3]) == [1]
+assert deltas([5,9,3,3]) == [4, -6, 0]
+```
+The second member of each adjacent pair is the current reading. Reversing subtraction swaps the signs of increases and decreases. The edge case distinguishes the expected output [1] from the buggy result [-1]."
+"Write three Python assertions for required(xs), which must return zero-based row indexes where field id is absent or None, allowing zero. Cover an empty input, a small edge case and a mixed batch. Explain the failure the tests guard against.","```python
+assert required([]) == []
+assert required([{'id':0}]) == []
+assert required([{'id':0},{},{'id':None},{'id':3}]) == [1, 2]
+```
+The default from get is None for a missing key. An equality to the absence condition must preserve the valid identifier zero. The edge case distinguishes the expected output [] from the buggy result [0]."
+Distinguish an Airflow task retry from restarting the entire pipeline after a partial failure. When is each appropriate?,"A task retry reruns one failed unit and is useful for transient errors such as temporary network timeouts, provided the task is idempotent. Restarting or clearing multiple tasks may be needed if inputs or transformation logic were wrong and downstream outputs are invalid. Inspect committed data, dependencies and the logical interval before selecting recovery steps. Document the recovery procedure and validate the final dataset rather than merely looking for green task statuses."
+"A model achieves 95% accuracy predicting account churn, but only 5% of accounts actually churn. Why is the reported accuracy inadequate?","A model that predicts no churn for everyone would also achieve 95% accuracy, despite detecting no churners. Inspect the confusion matrix, precision, recall and F1 for the churn class, and consider precision-recall curves or average precision. Compare to meaningful baselines and select a threshold based on the business cost of false positives and false negatives. Use a representative held-out dataset and avoid features unavailable when predictions are made."
